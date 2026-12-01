@@ -120,7 +120,9 @@ to be tested.
 
 Start by reading the chaos repository's `STATE.md` (where all three stand
 and what is in progress) and the engineering log's newest entries; end by
-bringing `STATE.md` up to date. A new chat for each task costs far less than
+bringing `STATE.md` up to date. When the log can't be reached (the
+maintainer's computer not linked), ask for it - linked, or the file
+attached - before work it bears on. A new chat for each task costs far less than
 one long chat. Work branches `wip/<name>` can be pushed without asking; they
 never release, and GitHub runs the checks on them.
 
