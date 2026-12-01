@@ -116,6 +116,14 @@ Never ignore a failed check, a new compiler warning or a review finding. What
 can't be verified here (anything needing a Brick) is said plainly, not implied
 to be tested.
 
+## Sessions
+
+Start by reading the chaos repository's `STATE.md` (where all three stand
+and what is in progress) and the engineering log's newest entries; end by
+bringing `STATE.md` up to date. A new chat for each task costs far less than
+one long chat. Work branches `wip/<name>` can be pushed without asking; they
+never release, and GitHub runs the checks on them.
+
 ## Reports and the engineering log
 
 For each significant change, a short report in chat: what changed and why;
