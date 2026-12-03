@@ -39,7 +39,10 @@ that adds a feature and breaks another is not done.
   pack masks them (`src/logpack.c`) and new log lines must not add any. This
   work is quiet: it is not mentioned in release notes or announcements.
 - Saves and settings survive every update.
-- Gaming comes first: nothing runs in the background during a game.
+- Gaming comes first: nothing runs in the background during a game. One
+  exception, the maintainer's (2026-12-02): Bluetooth's reconnect loop runs
+  as TortOS intends, dialing a remembered headset during games too, so it
+  comes back mid-game; ChaOS changes it only where ChaOS needs to.
 - Menus never overflow (`make check-menus`; `TORTOS_FITSPY=1` lists cut text).
 - **A row always does what it says, however many rows are around it.** The
   regression this project keeps having: a menu acts on rows by position
@@ -118,7 +121,10 @@ to be tested.
 
 ## Sessions
 
-Start by reading the chaos repository's `STATE.md` (where all three stand
+Attach all three repositories with push access first (add_repo with
+access "push", not read-only: a read-only one can't take a change, and a
+rule changed in one CLAUDE.md is changed in all three). Then start by
+reading the chaos repository's `STATE.md` (where all three stand
 and what is in progress) and the engineering log's newest entries; end by
 bringing `STATE.md` up to date. When the log can't be reached (the
 maintainer's computer not linked), ask for it - linked, or the file
