@@ -221,6 +221,13 @@ typedef enum {
 	DIATOM_MSG_DISC,       /* ChaOS: report the discs, and which is in */
 	DIATOM_MSG_SETDISC,
 	DIATOM_MSG_SETSTICKDPAD, /* ChaOS: the left stick as the d-pad too, `on` = 1 | 0 */    /* ChaOS: put disc `index` in, from 0 */
+	/* ChaOS: back to the moment before the last LOAD of this game, kept in
+	 * memory; again, forward to where it was undone. UNDONE answers, or
+	 * ERROR code=undo_failed. (The state chords go the other way: MENU+R1,
+	 * MENU+L1, MENU+Left and MENU+Right say HOTKEY key=save|load|prev|next,
+	 * with states=0 when the core can't save states, and the launcher,
+	 * whose slots they are, answers with SAVE or LOAD.) */
+	DIATOM_MSG_UNDOLOAD,
 	/* The launcher went away - or was displaced by a newer one, which means
 	 * the same thing. The game keeps running. */
 	DIATOM_MSG_HANGUP
@@ -245,6 +252,8 @@ typedef struct {
 	char cheevos[1024];    /* RUN: a set to watch from the first frame */
 	int  console;          /* RUN / SETCHEEVOS */
 	char path[1024];       /* SAVE / LOAD / SETCHEEVOS */
+	                       /* (SAVE's preview=: ChaOS, the frame beside the
+	                        * state, in `preview` as RUN's is) */
 	char key[80];          /* SETOPT */
 	char value[128];       /* SETOPT */
 	char map[512];         /* SETMAP */

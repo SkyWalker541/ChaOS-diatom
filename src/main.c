@@ -934,6 +934,111 @@ static bool take_pause_request(void)
 	return v;
 }
 
+/* ChaOS: Undo Load. The game as it was just before the last LOAD, kept in
+ * memory for this game only - rewind's ring holds hundreds of these, so one
+ * is cheap - and swapped back by UNDOLOAD, which keeps the moment it left so
+ * a second UNDOLOAD goes forward again. A LOAD the core refuses changes
+ * nothing, so it keeps nothing either. The game's own save (SRAM) comes back
+ * with it: a loaded state carries the save from when it was made, and undoing
+ * the load puts back the one the player had (the maintainer, 2026-12-04:
+ * loads roll the game's save back as RetroArch's do, and Undo Load is the
+ * way back). */
+#define STATE_CHORDS (DIATOM_BIT(DIATOM_BTN_L1) | DIATOM_BIT(DIATOM_BTN_R1) | \
+                      DIATOM_BIT(DIATOM_BTN_LEFT) | DIATOM_BIT(DIATOM_BTN_RIGHT))
+
+static uint8_t *g_undo;
+static size_t   g_undo_n;
+
+static void undo_forget(void)
+{
+	free(g_undo);
+	g_undo = NULL;
+	g_undo_n = 0;
+}
+
+/* The core's state now, in a buffer of its own; NULL if it has none */
+static uint8_t *state_snap(size_t *n)
+{
+	uint8_t *b;
+
+	*n = 0;
+	if (!g_core || !g_core->serialize_size || !g_core->serialize) return NULL;
+	*n = g_core->serialize_size();
+	if (!*n || !(b = malloc(*n))) return NULL;
+	if (!g_core->serialize(b, *n)) { free(b); return NULL; }
+	return b;
+}
+
+static bool state_load_keep(const char *path)
+{
+	size_t n;
+	uint8_t *was = state_snap(&n);
+	bool ok;
+
+	rewind_reset();
+	ok = diatom_state_load(g_core, path);
+	if (ok && was) {
+		undo_forget();
+		g_undo = was;
+		g_undo_n = n;
+	} else {
+		free(was);
+	}
+	return ok;
+}
+
+static bool undo_load(void)
+{
+	size_t n;
+	uint8_t *now;
+
+	if (!g_undo || !g_core || !g_core->unserialize) return false;
+	now = state_snap(&n);
+	if (!now) return false;
+	if (!g_core->unserialize(g_undo, g_undo_n)) {
+		free(now);
+		return false;
+	}
+	free(g_undo);
+	g_undo = now;
+	g_undo_n = n;
+	rewind_reset();
+	/* a different point in the game, as after any load (diatom_state_load) */
+	diatom_cheevos_runtime_reset();
+	printf("diatom: load undone\n");
+	fflush(stdout);
+	return true;
+}
+
+/* SAVE, LOAD and UNDOLOAD, the same from the menu and from a running game.
+ * True when the message was one of them. */
+static bool state_msg(const diatom_msg *m)
+{
+	switch (m->kind) {
+	case DIATOM_MSG_SAVE:
+		if (diatom_state_save(g_core, m->path)) {
+			/* ChaOS: preview=, the frame beside it, for the launcher's
+			 * slot (a save by MENU+R1 has no paused frame to copy) */
+			if (m->preview[0]) write_preview(m->preview);
+			diatom_proto_send("SAVED\tpath=%s", m->path);
+		} else {
+			diatom_proto_send("ERROR\tcode=save_failed\tmsg=%s", m->path);
+		}
+		return true;
+	case DIATOM_MSG_LOAD:
+		diatom_proto_send(state_load_keep(m->path)
+		                  ? "LOADED\tpath=%s" : "ERROR\tcode=state_rejected\tmsg=%s",
+		                  m->path);
+		return true;
+	case DIATOM_MSG_UNDOLOAD:
+		if (undo_load()) diatom_proto_send("UNDONE");
+		else diatom_proto_send("ERROR\tcode=undo_failed\tmsg=nothing to undo");
+		return true;
+	default:
+		return false;
+	}
+}
+
 static bool menu_pause(const diatom_session *sn)
 {
 	g_hold_until = 0;   /* the menu takes the panel; back from it, the game shows */
@@ -1008,15 +1113,9 @@ static bool menu_pause(const diatom_session *sn)
 			g_quit_requested = true;
 			return false;
 		case DIATOM_MSG_SAVE:
-			diatom_proto_send(diatom_state_save(g_core, m.path)
-			                  ? "SAVED\tpath=%s" : "ERROR\tcode=save_failed\tmsg=%s",
-			                  m.path);
-			break;
 		case DIATOM_MSG_LOAD:
-			rewind_reset();
-			diatom_proto_send(diatom_state_load(g_core, m.path)
-			                  ? "LOADED\tpath=%s" : "ERROR\tcode=state_rejected\tmsg=%s",
-			                  m.path);
+		case DIATOM_MSG_UNDOLOAD:
+			state_msg(&m);
 			break;
 		case DIATOM_MSG_RESET:
 			/* The menu's Reset row. The game stays paused - the launcher
@@ -1524,7 +1623,7 @@ static int run_session_inner(const diatom_session *sn)
 	double   frame_us, next_us;
 	uint64_t t_start, paused_us = 0;   /* menu time, excluded from the rate */
 	uint32_t buttons = 0, prev_buttons = 0, held_at_entry = 0;
-	uint32_t chord_hold = 0;    /* X and SELECT, while they belong to MENU */
+	uint32_t chord_hold = 0;    /* X, SELECT and the state chords', while they belong to MENU */
 	bool     menu_armed = false, menu_chorded = false;
 	long     fast_frames = 0, fast_turns = 0, fast_unshown = 0;
 	/* What a core frame costs, run to be shown and run to be skipped, kept
@@ -1670,6 +1769,7 @@ static int run_session_inner(const diatom_session *sn)
 	 * to load is not an error, it just means the game starts normally. That
 	 * fallback is what makes resume-by-default safe across a core update. */
 	diatom_save_init(g_core, g_policy.save_dir, sn->rom);
+	undo_forget();   /* ChaOS: Undo Load is this game's only */
 	if (sn->state_load && !diatom_state_load(g_core, sn->state_load))
 		printf("diatom: no usable state at %s; starting the game normally\n",
 		       sn->state_load);
@@ -2077,15 +2177,9 @@ static int run_session_inner(const diatom_session *sn)
 			 * belongs in the launcher's menu, but nothing about that requires
 			 * the game to be paused to write a state. */
 			case DIATOM_MSG_SAVE:
-				diatom_proto_send(diatom_state_save(g_core, m.path)
-				                  ? "SAVED\tpath=%s"
-				                  : "ERROR\tcode=save_failed\tmsg=%s", m.path);
-				break;
 			case DIATOM_MSG_LOAD:
-				rewind_reset();
-				diatom_proto_send(diatom_state_load(g_core, m.path)
-				                  ? "LOADED\tpath=%s"
-				                  : "ERROR\tcode=state_rejected\tmsg=%s", m.path);
+			case DIATOM_MSG_UNDOLOAD:
+				state_msg(&m);
 				break;
 			case DIATOM_MSG_RESET:
 				diatom_save_now();          /* ChaOS: the game's save first */
@@ -2123,10 +2217,12 @@ static int run_session_inner(const diatom_session *sn)
 		/* X and SELECT belong to MENU+X and MENU+SELECT from the moment MENU
 		 * is down - not from when they are, so the frame one goes down cannot
 		 * leak into the game - and stay hidden after MENU is let go, until
-		 * they are too. (ChaOS: L1 and R1 are the game's again; rewind and
-		 * fast forward are F1 and F2.) */
+		 * they are too. (ChaOS: rewind and fast forward are F1 and F2; L1,
+		 * R1, Left and Right are the state chords', the same way. Up and
+		 * Down stay the game's.) */
 		if (buttons & DIATOM_BIT(DIATOM_BTN_MENU))
-			chord_hold = DIATOM_BIT(DIATOM_BTN_X) | DIATOM_BIT(DIATOM_BTN_SELECT);
+			chord_hold = DIATOM_BIT(DIATOM_BTN_X) | DIATOM_BIT(DIATOM_BTN_SELECT) |
+			             STATE_CHORDS;
 		else                                       chord_hold &= buttons;
 
 		/* The single writer. Every reason to hide a button from the core is
@@ -2177,6 +2273,26 @@ static int run_session_inner(const diatom_session *sn)
 				snprintf(sp, sizeof sp, "/tmp/diatom-shot-%u.bmp", shot_n++);
 				if (diatom_proto_connected() && diatom_port_capture(sp))
 					diatom_proto_send("SHOT\tpath=%s", sp);
+			}
+			/* ChaOS: the state chords - MENU+R1 saves, MENU+L1 loads,
+			 * MENU+Left and MENU+Right change the slot. The slots are the
+			 * launcher's, so Diatom only says which was pressed and the
+			 * launcher answers with SAVE or LOAD (or a note). Chords, so
+			 * letting go of MENU opens nothing. */
+			if ((buttons & DIATOM_BIT(DIATOM_BTN_MENU)) && (pressed & STATE_CHORDS)) {
+				static const struct { int btn; const char *key; } ch[] = {
+					{ DIATOM_BTN_R1, "save" }, { DIATOM_BTN_L1, "load" },
+					{ DIATOM_BTN_LEFT, "prev" }, { DIATOM_BTN_RIGHT, "next" },
+				};
+				bool can = g_core->serialize_size && g_core->serialize &&
+				           g_core->unserialize && g_core->serialize_size() > 0;
+				unsigned k;
+
+				menu_chorded = true;
+				for (k = 0; k < sizeof ch / sizeof ch[0]; k++)
+					if ((pressed & DIATOM_BIT(ch[k].btn)) && diatom_proto_connected())
+						diatom_proto_send(can ? "HOTKEY\tkey=%s"
+						                      : "HOTKEY\tkey=%s\tstates=0", ch[k].key);
 			}
 			/* ChaOS: F2 steps the speed, 1x to 4x and back */
 			if (pressed & DIATOM_BIT(DIATOM_BTN_F2)) {
@@ -2323,6 +2439,7 @@ static int run_session_inner(const diatom_session *sn)
 	 * it is a defect, then the state, which is a convenience. */
 	diatom_save_shutdown();
 	if (sn->state_exit) diatom_state_save(g_core, sn->state_exit);
+	undo_forget();
 
 	/* The frame the player was looking at, for the launcher's card - written
 	 * with the exit state so a card that shows a preview always has a state

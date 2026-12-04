@@ -34,6 +34,7 @@
  *
  * Test fixture. Not part of Diatom's runtime.
  */
+#include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -295,6 +296,28 @@ void retro_run(void)
 	if (input_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT)) box_x += 2;
 	if (input_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_UP))    box_y -= 2;
 	if (input_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN))  box_y += 2;
+
+	/* STUBCORE_INPUT: a line each time what the game is handed changes - L, R,
+	 * Left, Right and Up as letters - so a check can see a button the
+	 * frontend means to hide never reaches the game (test/statekeys.py) */
+	if (getenv("STUBCORE_INPUT")) {
+		static const struct { unsigned id; char c; } k[] = {
+			{ RETRO_DEVICE_ID_JOYPAD_L, 'L' }, { RETRO_DEVICE_ID_JOYPAD_R, 'R' },
+			{ RETRO_DEVICE_ID_JOYPAD_LEFT, '<' }, { RETRO_DEVICE_ID_JOYPAD_RIGHT, '>' },
+			{ RETRO_DEVICE_ID_JOYPAD_UP, '^' },
+		};
+		static char was[8] = "-";
+		char now[8];
+		unsigned j, m = 0;
+
+		for (j = 0; j < sizeof k / sizeof k[0]; j++)
+			if (input_cb(0, RETRO_DEVICE_JOYPAD, 0, k[j].id)) now[m++] = k[j].c;
+		now[m] = '\0';
+		if (strcmp(now, was)) {
+			fprintf(stderr, "stub: input [%s]\n", now);
+			memcpy(was, now, sizeof was);
+		}
+	}
 
 	/* Toggle between base and hires every 5 seconds, the way a real core does
 	 * when a game opens a menu. This is the path 3 of 6 measured cores take and
