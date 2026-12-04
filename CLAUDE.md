@@ -123,12 +123,13 @@ to be tested.
 
 Attach all three repositories with push access first (add_repo with
 access "push", not read-only: a read-only one can't take a change, and a
-rule changed in one CLAUDE.md is changed in all three). Then start by
+rule changed in one CLAUDE.md is changed in all three), and ChaOS-Private
+(below) the same way. Then start by
 reading the chaos repository's `STATE.md` (where all three stand
 and what is in progress) and the engineering log's newest entries; end by
-bringing `STATE.md` up to date. When the log can't be reached (the
-maintainer's computer not linked), ask for it - linked, or the file
-attached - before work it bears on. A new chat for each task costs far less than
+bringing `STATE.md` up to date and the log's entry pushed. When the log
+can't be reached (ChaOS-Private can't be attached), ask the maintainer
+before work it bears on. A new chat for each task costs far less than
 one long chat. Work branches `wip/<name>` can be pushed without asking; they
 never release, and GitHub runs the checks on them.
 
@@ -140,10 +141,14 @@ review looked at and found; what else could have been affected and how it was
 checked; any risk left; and whether the change is ready or needs a decision.
 Short for small changes.
 
-The same report is added to the maintainer's engineering log, a Markdown file
-on their computer, in a ChaOS folder in their home folder
-(ChaOS/ChaOS-Engineering-Log.md, reached through the desktop link; kept out of
-cloud-synced folders). Read the log's recent entries before related work: they
+The same report is added to the maintainer's engineering log,
+`ChaOS-Engineering-Log.md` in **ChaOS-Private** (SkyWalker541/ChaOS-Private),
+newest at the end, and pushed: attach it with push access like the other
+three. **ChaOS-Private must stay private**: check that it is (`gh api
+repos/SkyWalker541/ChaOS-Private -q .private` says true) before every push,
+and never copy its contents into a public repository, release or reply. The
+maintainer's computer keeps a clone of it at `~/ChaOS`. Read the log's
+recent entries before related work: they
 record past regressions, open risks and what still needs hardware testing.
 
 ## Building and checking
