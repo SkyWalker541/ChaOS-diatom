@@ -469,6 +469,16 @@ static int gain_io(long *val, int write) { return ctl_io(GAIN_CTL, val, write); 
 #define USB_ATT_TOP     11
 #define USB_ATT_BOTTOM  188
 
+/* ChaOS: night mode's bottom, as the launcher's usb_bottom: off, upstream's
+ * window exactly */
+static int usb_bottom(void)
+{
+	long b = USB_ATT_TOP + ((long)(USB_ATT_BOTTOM - USB_ATT_TOP) * g_gain_levels +
+	                        GAIN_LEVELS / 2) / GAIN_LEVELS;
+
+	return b > USB_RAW_MAX ? USB_RAW_MAX : (int)b;
+}
+
 static void usb_set(long raw)
 {
 	struct dm_ctl_elem_value v;
@@ -540,9 +550,12 @@ static void gain_apply(void)
 	long quiet = cut ? HP_CTL_QUIET : 0;
 
 	g_jack_was = jack_present();
-	/* The mute switch and level 0 silence a DAC with the rest */
-	usb_set(cut ? 0 : USB_RAW_MAX - ladder_window_raw(g_level, GAIN_LEVELS,
-	                                                  USB_ATT_TOP, USB_ATT_BOTTOM));
+	/* The mute switch and level 0 silence a DAC with the rest. ChaOS: on
+	 * the night-mode ladder, as the launcher's usb_raw is (its
+	 * src/device/brick.c usb_bottom): the extra rungs further down at the
+	 * same step, so the level doesn't jump between the shelf and a game */
+	usb_set(cut ? 0 : USB_RAW_MAX - ladder_window_raw(g_level, g_gain_levels,
+	                                                  USB_ATT_TOP, usb_bottom()));
 	if (gain_io(&v, 1) < 0) return;
 	ctl_io(HP_CTL, &quiet, 1);
 
