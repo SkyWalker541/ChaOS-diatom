@@ -977,10 +977,12 @@ static bool state_load_keep(const char *path)
 
 	rewind_reset();
 	ok = diatom_state_load(g_core, path);
-	if (ok && was) {
+	if (ok) {
+		/* with no snapshot (no memory, the core refused), nothing to undo:
+		 * never an older moment from a load before this one */
 		undo_forget();
 		g_undo = was;
-		g_undo_n = n;
+		g_undo_n = was ? n : 0;
 	} else {
 		free(was);
 	}
@@ -996,6 +998,8 @@ static bool undo_load(void)
 	now = state_snap(&n);
 	if (!now) return false;
 	if (!g_core->unserialize(g_undo, g_undo_n)) {
+		/* a core that refused partway may be half-written: back to now */
+		g_core->unserialize(now, n);
 		free(now);
 		return false;
 	}
