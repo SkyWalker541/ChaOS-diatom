@@ -1552,8 +1552,9 @@ static void bezel_band(void *ctx, int r0, int r1)
  * cost the Brick enough time to break up the sound; the shader draws its own
  * edge shadow and screen anyway. Margins cost nothing per frame (they are
  * painted once per page). ChaOS 2.8.8-test: the launcher asks for it for an
- * overlay that is meant to be over the game (a grid, a colour filter), and
- * only with no shader, so the rows below are the path that lays it. */
+ * overlay that is meant to be over the game: a grid, only with no shader (it
+ * clashes with every one), or a tint, with a shader too (2.8.9-test), when
+ * bezel_band lays it over the shaded rows. */
 static bool g_bz_inside = false;
 
 void diatom_port_bezel_over(bool over)
