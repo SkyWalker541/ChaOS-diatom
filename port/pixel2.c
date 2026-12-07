@@ -1255,6 +1255,8 @@ bool diatom_port_bezel(const uint8_t *bgra, int w, int h)
 	return bgra == NULL;
 }
 
+void diatom_port_bezel_over(bool over) { (void)over; }
+
 void diatom_port_overlay(const uint8_t *bgra, int w, int h, unsigned ms)
 {
 	pthread_mutex_lock(&g_mx);

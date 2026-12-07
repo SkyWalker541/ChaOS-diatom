@@ -272,6 +272,10 @@ typedef struct {
 	                        * Both arrive as `mode=`, so one slot. */
 	char dfilter[16];      /* SETDISPLAY: nearest | sharp */
 	int  corelog;          /* RUN: 1 keeps the core's DEBUG/INFO (ChaOS) */
+	int  over;             /* SETBEZEL (ChaOS): 1 lays it over the picture too */
+	int  dx, dy;           /* SETBEZEL (ChaOS): where the overlay's window is,
+	                        * from the centred picture, in surface pixels: the
+	                        * picture is drawn there instead */
 	int  index, count;     /* SETLEVEL: `count` is POSITIONS, not a max index.
 	                        * OVERLAY: `count` is the duration in ms, sent as
 	                        * `ms=`. One slot, two verbs, no second name. */
@@ -343,6 +347,8 @@ typedef enum {
 
 diatom_rect diatom_scale_rect(diatom_scale_mode mode, int src_w, int src_h,
                               double aspect, int surf_w, int surf_h);
+/* ChaOS: r moved by dx, dy, kept on the surface (scale.c) */
+diatom_rect diatom_rect_offset(diatom_rect r, int dx, int dy, int surf_w, int surf_h);
 
 /* Mode and filter are independent axes, cycled independently on device. They
  * were briefly modeled as a flat list of (mode, filter) presets on the

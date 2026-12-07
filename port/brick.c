@@ -1546,14 +1546,23 @@ static void bezel_band(void *ctx, int r0, int r1)
 
 /* Is the bezel to be laid over the picture this frame? Readies its runs.
  *
- * Never, for now: an overlay is drawn around the picture and not over it.
- * Overlays made for other systems cast a shadow or a tint into the game's
- * window, and laying that over every frame cost the Brick enough time to
- * break up the sound; the shader draws its own edge shadow and screen
- * anyway. Margins cost nothing per frame (they are painted once per page).
- * The blend below stays for an overlay that is meant to be over the game, if
- * one is ever offered. */
+ * Only when the host says so (diatom_port_bezel_over): an overlay is drawn
+ * around the picture and not over it. Overlays made for other systems cast a
+ * shadow or a tint into the game's window, and laying that over every frame
+ * cost the Brick enough time to break up the sound; the shader draws its own
+ * edge shadow and screen anyway. Margins cost nothing per frame (they are
+ * painted once per page). ChaOS 2.8.8-test: the launcher asks for it for an
+ * overlay that is meant to be over the game (a grid, a colour filter), and
+ * only with no shader, so the rows below are the path that lays it. */
 static bool g_bz_inside = false;
+
+void diatom_port_bezel_over(bool over)
+{
+	if (g_bz_inside == over) return;
+	g_bz_inside = over;
+	g_bz_runs_ok = false;
+	diatom_port_log(DIATOM_LOG_INFO, over ? "bezel: over the picture" : "bezel: around the picture");
+}
 
 static bool bezel_over(diatom_rect dst, int x0, int x1, int y0, int y1)
 {

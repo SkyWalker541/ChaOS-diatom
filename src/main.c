@@ -387,6 +387,9 @@ static void send_shaded(const char *path)
  * DTOV file as the notice overlay's (straight-alpha BGRA). Held here and lent
  * to the port, as the notice is. */
 static uint8_t *g_bezel;
+/* ChaOS: where the bezel's window is, from the centred picture: the picture
+ * is drawn there (apply_display). 0, 0 with no bezel. */
+static int g_pic_dx, g_pic_dy;
 
 static bool set_bezel(const char *path)
 {
@@ -723,6 +726,9 @@ static void apply_display(int mode, diatom_filter filter)
 	g_filter = filter;
 	g_dst = diatom_scale_rect(diatom_modes[mode].mode, g_base_w, g_base_h,
 	                          g_base_aspect, g_caps.surface_w, g_caps.surface_h);
+	/* ChaOS: moved into an off-centre overlay's window, never off the
+	 * surface; a picture bigger than the surface stays centred */
+	g_dst = diatom_rect_offset(g_dst, g_pic_dx, g_pic_dy, g_caps.surface_w, g_caps.surface_h);
 	printf("diatom: display %-10s %-7s %4dx%-4d at %4d,%-4d  src=%dx%d surface=%dx%d frame=%lu  %s\n",
 	       diatom_modes[mode].name, filter_name(filter),
 	       g_dst.w, g_dst.h, g_dst.x, g_dst.y, g_base_w, g_base_h,
@@ -1582,11 +1588,26 @@ static bool state_plane_msg(const diatom_msg *m)
 		/* Never ERROR: it comes before RUNNING, where a launcher reads an
 		 * ERROR as a game that failed to start. An overlay that will not load
 		 * is no overlay, said as such, and logged. */
-		if (set_bezel(m->path)) {
-			diatom_proto_send("BEZEL\tpath=%s", m->path);
-		} else {
-			fprintf(stderr, "diatom: overlay %s could not be read; none shown\n", m->path);
-			diatom_proto_send("BEZEL\tpath=");
+		{
+			int dx = g_pic_dx, dy = g_pic_dy;
+
+			/* Before the bezel, so its runs are made for the new way */
+			diatom_port_bezel_over(m->path[0] && m->over);
+			if (set_bezel(m->path)) {
+				diatom_proto_send("BEZEL\tpath=%s", m->path);
+				/* ChaOS: the picture goes where the overlay's window is
+				 * (proto=12); none with no overlay */
+				g_pic_dx = m->path[0] ? m->dx : 0;
+				g_pic_dy = m->path[0] ? m->dy : 0;
+			} else {
+				fprintf(stderr, "diatom: overlay %s could not be read; none shown\n", m->path);
+				diatom_proto_send("BEZEL\tpath=");
+				g_pic_dx = g_pic_dy = 0;
+			}
+			/* Mid-game, from the in-game menu: the picture moves now. Before
+			 * a game, the load's own apply_display takes it. */
+			if ((dx != g_pic_dx || dy != g_pic_dy) && g_base_w > 0)
+				apply_display(g_mode, g_filter);
 		}
 		return true;
 	case DIATOM_MSG_CHEEVOS: diatom_cheevos_emit(); return true;
@@ -2796,6 +2817,8 @@ int main(int argc, char **argv)
 			/* ChaOS: the shader and the bezel were for that game too. */
 			diatom_shading_end();
 			set_bezel(NULL);
+			diatom_port_bezel_over(false);
+			g_pic_dx = g_pic_dy = 0;
 		}
 		diatom_proto_close();
 	} else {

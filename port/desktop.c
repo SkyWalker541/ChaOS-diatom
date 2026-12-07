@@ -319,6 +319,9 @@ bool diatom_port_bezel(const uint8_t *bgra, int w, int h)
 	return true;
 }
 
+/* The desktop always draws the bezel over the whole window: for iteration */
+void diatom_port_bezel_over(bool over) { (void)over; }
+
 static void draw_bezel(void)
 {
 	if (g_bz_tex) SDL_RenderCopy(g_renderer, g_bz_tex, NULL, NULL);

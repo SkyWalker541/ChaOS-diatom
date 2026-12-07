@@ -262,6 +262,10 @@ static void parse_line(char *line, diatom_msg *out)
 		else if (!strcmp(field, "ms"))    out->count = (int)strtol(v, NULL, 10);
 		else if (!strcmp(field, "mode"))  snprintf(out->dmode,  sizeof out->dmode,  "%s", v);
 		else if (!strcmp(field, "filter"))snprintf(out->dfilter,sizeof out->dfilter,"%s", v);
+		/* ChaOS: SETBEZEL's offset (proto=12) */
+		else if (!strcmp(field, "dx"))    out->dx = (int)strtol(v, NULL, 10);
+		else if (!strcmp(field, "dy"))    out->dy = (int)strtol(v, NULL, 10);
+		else if (!strcmp(field, "over"))  out->over = (strcmp(v, "1") == 0);
 		/* anything else: forward compatibility, ignore */
 	}
 }
@@ -385,7 +389,12 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		/* proto=11 (ChaOS) adds the state chords: HOTKEY out, UNDOLOAD
 		 * in, and SAVE's preview=. Additive; bumped so a launcher offers
 		 * Undo Load only to a Diatom that keeps the moment to go back to. */
-		diatom_proto_send("READY\tproto=11\tstate=%s", running ? "running" : "idle");
+		/* proto=12 (ChaOS) adds SETBEZEL's dx= and dy=: an overlay whose
+		 * window is off centre, and the picture moved into it; and over=1,
+		 * an overlay laid over the picture too (a grid, a colour filter).
+		 * Additive; an old Diatom ignores them and draws the picture
+		 * centred, the overlay around it. */
+		diatom_proto_send("READY\tproto=12\tstate=%s", running ? "running" : "idle");
 		/* A displaced launcher is a vanished one, and every loop already
 		 * knows what that means - the in-game menu resumes the game. Said
 		 * after READY, so the new launcher hears where things stand first. */

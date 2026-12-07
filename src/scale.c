@@ -149,3 +149,22 @@ diatom_rect diatom_scale_rect(diatom_scale_mode mode, int src_w, int src_h,
 
 	return centered(src_w, src_h, surf_w, surf_h);
 }
+
+/* ChaOS: `r` moved by dx, dy, kept on the surface: an overlay's window off
+ * centre has the picture drawn in it. Each axis on its own; an axis where the
+ * picture is as big as the surface or bigger doesn't move, so a stretched or
+ * cropped picture is never shifted to show an edge of nothing. */
+diatom_rect diatom_rect_offset(diatom_rect r, int dx, int dy, int surf_w, int surf_h)
+{
+	if (r.w < surf_w) {
+		r.x += dx;
+		if (r.x < 0) r.x = 0;
+		if (r.x > surf_w - r.w) r.x = surf_w - r.w;
+	}
+	if (r.h < surf_h) {
+		r.y += dy;
+		if (r.y < 0) r.y = 0;
+		if (r.y > surf_h - r.h) r.y = surf_h - r.h;
+	}
+	return r;
+}

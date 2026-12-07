@@ -163,6 +163,11 @@ unsigned diatom_port_shade_frame(void);
  * The pointer is BORROWED until the next call, as diatom_port_overlay's.
  * Returns false when refused (the wrong size, or no memory). */
 bool diatom_port_bezel(const uint8_t *bgra, int w, int h);
+/* ChaOS: whether the bezel is laid over the picture too (a grid or a colour
+ * filter: SETBEZEL's over=1), or only around it, which costs nothing per frame
+ * and is what every other overlay needs. Off until set; set again with each
+ * bezel. A port that can't lay it over ignores this. */
+void diatom_port_bezel_over(bool over);
 
 /* Stop presenting, without tearing down. Returns when nothing is pending and
  * nothing is in flight, so a SECOND presenter may take the display safely.

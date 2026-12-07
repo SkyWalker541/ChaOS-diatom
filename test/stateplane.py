@@ -75,7 +75,7 @@ def check_that(name, cond, got):
     if not cond: fails.append(name)
 
 print("READY:", (r := drain(2.0)))
-check("proto version", [x for x in r if x.startswith("READY")][0].split("\t")[1], "proto=11")
+check("proto version", [x for x in r if x.startswith("READY")][0].split("\t")[1], "proto=12")
 
 # Before any RUN: identity must already be identity, not "everything unbound".
 send("MAP"); check("map is identity while idle", drain(), ["MAP\tmap=identity"])
@@ -174,6 +174,41 @@ check("bad filter refuses the whole message", got,
 send("DISPLAY"); got = drain()
 check_that("mode did not move either",
            len(got) == 1 and got[0].startswith("DISPLAY\tmode=stretch"), got)
+
+# ChaOS (proto=12): an overlay whose window is off centre, and the picture
+# drawn in it. KrutzOtrem's GBA "(20 Y)" designs put Integer's picture 20 px
+# above the middle; without dx/dy it was drawn centred and the frame covered
+# its bottom 20 lines.
+import struct as _st, tempfile as _tf, re as _re
+def _rect(l):
+    m = _re.search(r"rect=(\d+)x(\d+)\+(-?\d+)\+(-?\d+)\tsurface=(\d+)x(\d+)", l or "")
+    return tuple(int(v) for v in m.groups()) if m else None
+_bz = _tf.mktemp(prefix="diatom-bezel-", suffix=".dtov")
+send("SETDISPLAY\tmode=integer"); base = _rect((drain() or [""])[0])
+_w, _h = base[4], base[5]
+with open(_bz, "wb") as f:
+    f.write(b"DTOV" + _st.pack("<HH", _w, _h) + bytes(_w * _h * 4))
+send(f"SETBEZEL\tpath={_bz}\tdx=3\tdy=-20"); got = drain()
+moved = next((_rect(l) for l in got if l.startswith("DISPLAY")), None)
+check_that("an off-centre overlay moves the picture into its window, mid-game",
+           any(l == f"BEZEL\tpath={_bz}" for l in got) and moved is not None and
+           moved[:2] == base[:2] and moved[2] == base[2] + 3 and moved[3] == base[3] - 20, (base, got))
+send(f"SETBEZEL\tpath={_bz}\tdx=0\tdy=-100000"); got = drain()
+far = next((_rect(l) for l in got if l.startswith("DISPLAY")), None)
+check_that("never off the surface", far is not None and far[3] == 0 and far[2] == base[2], got)
+send("SETDISPLAY\tmode=stretch"); got = drain()
+st = _rect((got or [""])[0])
+check_that("a picture as big as the surface isn't moved", st is not None and st[2] == 0 and st[3] == 0, got)
+send("SETDISPLAY\tmode=integer"); drain()
+send("SETBEZEL\tpath="); got = drain()
+back = next((_rect(l) for l in got if l.startswith("DISPLAY")), None)
+check_that("no overlay, the picture centred again", back == base, (base, got))
+send(f"SETBEZEL\tpath={_bz}"); got = drain()
+check_that("an overlay sent without dx/dy (a launcher before proto=12) draws it centred",
+           not any(l.startswith("DISPLAY") for l in got), got)
+send("SETBEZEL\tpath="); drain()
+send("SETDISPLAY\tmode=stretch"); drain()
+os.unlink(_bz)
 
 send("LEVELS"); check("desktop has no levels", drain(), ["LEVELS\tcount=0"])
 send("SETLEVEL\tkind=brightness\tindex=3\tcount=12")
