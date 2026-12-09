@@ -42,6 +42,14 @@ that adds a feature and breaks another is not done.
   found, whatever the task, is added to "Known bugs" in the chaos
   repository's `STATE.md` and goes ahead of new features; which release it
   goes in is the maintainer's to say.
+- **Keep the work on track** (the maintainer asked for this, 2026-12-08).
+  Fixing bugs and making the released versions the best they can be come
+  before new features. Start a chat by saying where things stand and the next
+  step, from "On track" in the chaos repository's `STATE.md`. When something
+  new comes up midway, answer it, say plainly if it isn't the current step and
+  what it would hold up, put it in `STATE.md` (a bug in "Known bugs", an idea
+  in "Proposed") so it isn't lost, and go back to the step. The maintainer can
+  always change the order: ask once, then follow.
 - Saves and settings survive every update.
 - Gaming comes first: nothing runs in the background during a game. One
   exception, the maintainer's (2026-12-02): Bluetooth's reconnect loop runs
