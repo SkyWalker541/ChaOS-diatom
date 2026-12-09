@@ -38,6 +38,10 @@ that adds a feature and breaks another is not done.
   tokens, keys, emails, server addresses, network names or device IDs; the log
   pack masks them (`src/logpack.c`) and new log lines must not add any. This
   work is quiet: it is not mentioned in release notes or announcements.
+- **Bugs come before features, always** (the maintainer, 2026-12-08). A bug
+  found, whatever the task, is added to "Known bugs" in the chaos
+  repository's `STATE.md` and goes ahead of new features; which release it
+  goes in is the maintainer's to say.
 - Saves and settings survive every update.
 - Gaming comes first: nothing runs in the background during a game. One
   exception, the maintainer's (2026-12-02): Bluetooth's reconnect loop runs
