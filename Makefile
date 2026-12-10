@@ -158,7 +158,7 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-ptdrift check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks
+check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-ptdrift check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields
 
 # The checks that run without SDL, built with AddressSanitizer and
 # UndefinedBehaviorSanitizer into build/asan, so an overrun, a use after free
@@ -186,6 +186,12 @@ check-cpufreq:
 	@mkdir -p build
 	$(CC) -std=gnu11 -Wall -Wextra -O1 -o build/cpufreq_test test/cpufreq_test.c
 	@./build/cpufreq_test
+
+# ChaOS: crt-lottes-fast on an interlaced frame (shaders/crt/crts.c)
+check-crts-fields:
+	@mkdir -p build
+	$(CC) -std=gnu11 -Wall -Wextra -O2 -Ishaders/pt -o build/crts_fields_test test/crts_fields_test.c shaders/crt/crts.c -lm
+	@./build/crts_fields_test
 
 # ChaOS: the Brick Pro's sticks, uncalibrated and calibrated (port/port_sticks.h)
 check-sticks:
