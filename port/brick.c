@@ -44,6 +44,7 @@
 #include "ladder.h"
 #include "port_clock.h"
 #include "port_cpufreq.h"
+#include "port_sticks.h"
 #include "shade.h"
 
 #define AUDIO_RATE 48000
@@ -2068,16 +2069,16 @@ static const struct { int code; int btn; } keymap[] = {
  *     ly 1 3700 2010 380     left Y: raw axis 1; at full up, at rest, at full down
  *
  * A raw axis can be another's (index) and go either way (the ends in either
- * order). Read at each game's start. Without it, each axis is its own, at
- * rest where it was when the game began, 1700 each way, X to the right and Y
- * down as the raw values grow. A dead zone of an eighth is taken out. */
+ * order). Read at each game's start. Without it, sticks_default
+ * (port_sticks.h): each axis its own, at rest where it was when the game
+ * began, falling toward right and down as a Brick Pro's do. A dead zone of an
+ * eighth is taken out. */
 #define STICKS_CFG   "/mnt/SDCARD/.userdata/brick/sticks.cfg"
-#define STICK_DEAD   0.125
 
 static const int stick_abs[4] = { ABS_X, ABS_Y, ABS_RX, ABS_RY };
 static bool g_sticks;               /* the pad has them */
 static int  g_raw[4];               /* by raw axis, as ABS_X ... ABS_RY */
-static struct { int idx, neg, mid, pos; } g_cal[4];   /* by direction: lx, ly, rx, ry */
+static stick_cal g_cal[4];          /* by direction: lx, ly, rx, ry */
 
 static void sticks_load(void)
 {
@@ -2089,14 +2090,9 @@ static void sticks_load(void)
 	for (i = 0; i < 4; i++) {
 		struct input_absinfo ai;
 
-		g_cal[i].idx = i;
-		g_cal[i].mid = g_raw[i];
-		if (g_pad_fd >= 0 && ioctl(g_pad_fd, EVIOCGABS(stick_abs[i]), &ai) == 0) {
+		if (g_pad_fd >= 0 && ioctl(g_pad_fd, EVIOCGABS(stick_abs[i]), &ai) == 0)
 			g_raw[i] = ai.value;
-			g_cal[i].mid = ai.value;
-		}
-		g_cal[i].neg = g_cal[i].mid - 1700;
-		g_cal[i].pos = g_cal[i].mid + 1700;
+		sticks_default(&g_cal[i], i, g_raw[i]);
 	}
 	if (!(f = fopen(STICKS_CFG, "r"))) return;
 	while (fgets(line, sizeof line, f)) {
@@ -2113,25 +2109,11 @@ static void sticks_load(void)
 	fclose(f);
 }
 
-/* One direction, -32768 to 32767, the dead zone out */
-static int16_t stick_axis(int d)
-{
-	double v, r = g_raw[g_cal[d].idx], mid = g_cal[d].mid;
-	double end = (r >= mid) == (g_cal[d].pos >= mid) ? g_cal[d].pos : g_cal[d].neg;
-	bool plus = end == g_cal[d].pos;
-
-	v = (r - mid) / (end - mid);              /* 0 at rest, 1 at that end */
-	if (v > 1) v = 1;
-	if (v < STICK_DEAD) return 0;
-	v = (v - STICK_DEAD) / (1 - STICK_DEAD);
-	return (int16_t)(plus ? v * 32767 : -v * 32768);
-}
-
 bool diatom_port_input_axes(int16_t out[4])
 {
 	int d;
 
-	for (d = 0; d < 4; d++) out[d] = g_sticks ? stick_axis(d) : 0;
+	for (d = 0; d < 4; d++) out[d] = g_sticks ? stick_value(&g_cal[d], g_raw) : 0;
 	return g_sticks;
 }
 
