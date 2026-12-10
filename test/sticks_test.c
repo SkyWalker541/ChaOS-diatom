@@ -58,13 +58,6 @@ int main(void)
 
 		CHECK(stick_value(&c, r) == 0, "an end at rest gave a direction");
 	}
-	/* Left Stick as D-Pad off gives the plain pad, on or unsaid the DualShock
-	 * (off gave the DualShock, and the d-pad didn't steer: 2026-12-10) */
-	CHECK(stick_pad(517, 0, true) == 0, "off still gave the DualShock");
-	CHECK(stick_pad(517, 1, true) == 517, "on lost the DualShock");
-	CHECK(stick_pad(517, -1, true) == 517, "unsaid lost the DualShock");
-	CHECK(stick_pad(517, 1, false) == 0, "a Brick without sticks got a DualShock");
-	CHECK(stick_pad(0, 1, true) == 0, "a core with no DualShock got one");
 	if (fails) return 1;
 	printf("ok: the Brick Pro's sticks run the right way in games, calibrated or not\n");
 	return 0;

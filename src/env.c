@@ -20,7 +20,6 @@
 #include "cheevos.h"
 #include "cheats.h"
 #include "diatom.h"
-#include "../port/port_sticks.h"   /* ChaOS: stick_pad */
 
 #define MASK(x) ((x) & 0xffff)   /* experimental commands carry 0x10000 */
 
@@ -310,19 +309,7 @@ static unsigned g_analog_device;     /* the core's DualShock, or 0 */
 static bool     g_core_reads_axes;   /* this game asked for an axis */
 static int      g_stick_dpad = -1;   /* the launcher's Left Stick as D-Pad; -1 not said */
 
-/* The setting, and the pad it gives (stick_pad): returns the pad when it
- * changes, for the caller to plug in mid-game, else 0 */
-unsigned diatom_env_stick_dpad(int on)
-{
-	int16_t ax[4];
-	bool sticks = diatom_port_input_axes(ax);
-	unsigned was = stick_pad(g_analog_device, g_stick_dpad, sticks);
-	unsigned now;
-
-	g_stick_dpad = on;
-	now = stick_pad(g_analog_device, g_stick_dpad, sticks);
-	return now == was ? 0 : (now ? now : RETRO_DEVICE_JOYPAD);
-}
+void diatom_env_stick_dpad(int on) { g_stick_dpad = on; }
 
 static void note_controllers(const void *data)
 {
@@ -346,7 +333,7 @@ unsigned diatom_env_analog_device(void)
 	int16_t ax[4];
 
 	g_core_reads_axes = false;
-	return stick_pad(g_analog_device, g_stick_dpad, diatom_port_input_axes(ax));
+	return diatom_port_input_axes(ax) ? g_analog_device : 0;
 }
 
 static bool env_cb(unsigned cmd, void *data)
