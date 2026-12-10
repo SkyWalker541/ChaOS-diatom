@@ -24,21 +24,6 @@
  *
  * Texels outside the frame are its edge's, as a GLES texture clamped to edge
  * gives them.
- *
- * ChaOS: an interlaced frame - taller than CRTS_FIELD_MAX lines, a
- * PlayStation's 480 or 512, a SNES's or a Genesis's 448 - is taken as half as
- * many lines, each the two lines of a pair mixed in linear light, as a TV's
- * phosphor held one field under the next. Drawn line for line, its two fields
- * beat against the scanlines and the picture flashed (the maintainer's Brick
- * Pro, Colin McRae Rally 2.0 at 640x512, 2026-12-09); and it was the costliest
- * frame there is, 19 to 24 ms of a 20 ms frame. A frame of up to
- * CRTS_FIELD_MAX lines is drawn exactly as before. Every core ChaOS runs
- * that goes taller is interlaced (PCSX's 480 and 512 and its doubled
- * enhanced lines, snes9x's 448 and 478, Genesis Plus GX's 448); a core with
- * tall frames that are not - a DS's 256x384, a vertical arcade game - would
- * lose half its lines here, and needs its own say. The vignette and
- * corners go by the scanlines drawn, so a 512-line game's are a 256-line
- * game's.
  */
 #include "crts.h"
 
@@ -70,7 +55,6 @@ int crts_param_index(const char *name)
 #define HW_N   256                /* the Gaussian table's steps over a texel */
 #define PADX   3                  /* edge texels repeated left and right */
 #define PADY   1                  /* and above and below */
-#define CRTS_FIELD_MAX 300        /* ChaOS: taller is interlaced, two lines a scanline */
 
 struct crts_ctx {
 	float p[CRTS_NPARAMS];
@@ -247,14 +231,10 @@ int crts_begin_frame_size(crts_ctx *c, const uint32_t *src, int w, int h,
                           size_t src_pitch, int ow, int oh)
 {
 	int x, y, X, Y, stride = w + 2 * PADX;
-	int fold = h > CRTS_FIELD_MAX ? 2 : 1;   /* ChaOS: game lines a scanline */
-	int sh = h;                              /* the frame's own lines */
-	size_t n;
+	size_t n = (size_t)stride * (h + 2 * PADY) * 3;
 
 	c->ready = 0;
 	if (w <= 0 || h <= 0 || ow < 1 || oh < 1) return -1;
-	h = (sh + fold - 1) / fold;              /* the scanlines drawn */
-	n = (size_t)stride * (h + 2 * PADY) * 3;
 	if (n > c->img_cap) {
 		free(c->img);
 		c->img = malloc(n * sizeof(float));
@@ -262,30 +242,14 @@ int crts_begin_frame_size(crts_ctx *c, const uint32_t *src, int w, int h,
 		if (!c->img) return -1;
 	}
 	for (y = -PADY; y < h + PADY; y++) {
-		/* the padding rows are the edge scanline's, folded or not, as a
-		 * texture clamped to its edge gives them */
-		const int r = clampi(y, 0, h - 1) * fold;
-		const uint32_t *in = src + (size_t)clampi(r, 0, sh - 1) * src_pitch;
+		const uint32_t *in = src + (size_t)clampi(y, 0, h - 1) * src_pitch;
 		float *o = c->img + (size_t)(y + PADY) * stride * 3;
-		if (fold == 1) {
-			for (x = -PADX; x < w + PADX; x++) {
-				uint32_t p = in[clampi(x, 0, w - 1)];
-				float *t = o + (x + PADX) * 3;
-				t[0] = c->lin[(p >> 16) & 0xff];
-				t[1] = c->lin[(p >> 8) & 0xff];
-				t[2] = c->lin[p & 0xff];
-			}
-		} else {
-			/* ChaOS: the pair's second line; the last line of an odd
-			 * height is its own pair */
-			const uint32_t *in2 = src + (size_t)clampi(r + 1, 0, sh - 1) * src_pitch;
-			for (x = -PADX; x < w + PADX; x++) {
-				uint32_t p = in[clampi(x, 0, w - 1)], q = in2[clampi(x, 0, w - 1)];
-				float *t = o + (x + PADX) * 3;
-				t[0] = 0.5f * (c->lin[(p >> 16) & 0xff] + c->lin[(q >> 16) & 0xff]);
-				t[1] = 0.5f * (c->lin[(p >> 8) & 0xff] + c->lin[(q >> 8) & 0xff]);
-				t[2] = 0.5f * (c->lin[p & 0xff] + c->lin[q & 0xff]);
-			}
+		for (x = -PADX; x < w + PADX; x++) {
+			uint32_t p = in[clampi(x, 0, w - 1)];
+			float *t = o + (x + PADX) * 3;
+			t[0] = c->lin[(p >> 16) & 0xff];
+			t[1] = c->lin[(p >> 8) & 0xff];
+			t[2] = c->lin[p & 0xff];
 		}
 	}
 	if (w != c->w || h != c->h || ow != c->ow || oh != c->oh) {
