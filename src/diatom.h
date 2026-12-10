@@ -143,7 +143,7 @@ void diatom_env_disc_initial(const char *rom_path);
 unsigned diatom_env_analog_device(void);
 /* ChaOS: the left stick as the d-pad: 1 always, 0 never, -1 (until the
  * launcher says) for a core that reads no axis */
-void diatom_env_stick_dpad(int on);
+unsigned diatom_env_stick_dpad(int on);   /* the pad to plug in when it changes, else 0 */
 
 /* options.c - what a core can be configured with, and what it currently is.
  *

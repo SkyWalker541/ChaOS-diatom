@@ -57,4 +57,15 @@ static inline int16_t stick_value(const stick_cal *c, const int raw[4])
 	return (int16_t)(plus ? v * 32767 : -v * 32768);
 }
 
+/* Which pad a game is given: the core's pad with sticks (the PlayStation's
+ * DualShock) on a device with sticks, unless Left Stick as D-Pad is off (0),
+ * which hands the game back to the d-pad: a plain pad, the stick doing
+ * nothing. 1 is on, -1 not said; 0 for "the core's ordinary pad". Before
+ * this, off still gave the DualShock, so in Colin McRae Rally 2.0 the stick
+ * steered and the d-pad didn't (the maintainer's Brick Pro, 2026-12-10). */
+static inline unsigned stick_pad(unsigned with_sticks, int stick_dpad, bool has_sticks)
+{
+	return has_sticks && stick_dpad != 0 ? with_sticks : 0;
+}
+
 #endif
