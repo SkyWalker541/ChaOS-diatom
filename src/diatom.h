@@ -145,9 +145,9 @@ unsigned diatom_env_analog_device(void);
  * launcher says) for a core that reads no axis */
 void diatom_env_stick_dpad(int on);
 /* ChaOS: press the DualShock's ANALOG button over the next three frames
- * (analog_press.h); false when the game's pad isn't a DualShock or a press is
- * already under way */
-bool diatom_env_press_analog(void);
+ * (analog_press.h): 0 asked, -1 the game's pad isn't a DualShock, -2 a press
+ * is already under way */
+int diatom_env_press_analog(void);
 
 /* options.c - what a core can be configured with, and what it currently is.
  *
@@ -225,12 +225,12 @@ typedef enum {
 	DIATOM_MSG_SETREWIND,  /* ChaOS: keep states to rewind to, `on` = 1 | 0 */
 	DIATOM_MSG_SETCHEATS,  /* ChaOS: the cheats in force are those in `path`; "" none */
 	DIATOM_MSG_DISC,       /* ChaOS: report the discs, and which is in */
-	DIATOM_MSG_SETDISC,
+	DIATOM_MSG_SETDISC,    /* ChaOS: put disc `index` in, from 0 */
 	DIATOM_MSG_SETSTICKDPAD, /* ChaOS: the left stick as the d-pad too, `on` = 1 | 0 */
 	/* ChaOS (proto=13): press the DualShock's ANALOG button as the game
 	 * runs on; ANALOG on=1|0 says what it became, ERROR code=no_analog when
-	 * the game has no DualShock */
-	DIATOM_MSG_PRESSANALOG,    /* ChaOS: put disc `index` in, from 0 */
+	 * the game has no DualShock, code=analog_busy while one is under way */
+	DIATOM_MSG_PRESSANALOG,
 	/* ChaOS: back to the moment before the last LOAD of this game, kept in
 	 * memory; again, forward to where it was undone. UNDONE answers, or
 	 * ERROR code=undo_failed. (The state chords go the other way: MENU+R1,

@@ -318,12 +318,12 @@ static bool     g_dualshock;
 static ap_stage g_ap;
 static char     g_ap_was[128];
 
-bool diatom_env_press_analog(void)
+int diatom_env_press_analog(void)
 {
-	if (!g_dualshock || g_ap != AP_IDLE || !diatom_options_get(ANALOG_COMBO_KEY))
-		return false;
+	if (!g_dualshock || !diatom_options_get(ANALOG_COMBO_KEY)) return -1;
+	if (g_ap != AP_IDLE) return -2;
 	g_ap = AP_ASKED;
-	return true;
+	return 0;
 }
 
 /* One step a frame, at the core's input poll */

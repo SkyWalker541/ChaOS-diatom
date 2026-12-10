@@ -3,8 +3,8 @@
  * launcher's game menu (PRESSANALOG, proto=13).
  *
  * PCSX-ReARMed has no call for it. It toggles the pad's analog mode when the
- * buttons held equal its pcsx_rearmed_analog_combo option, which is off by
- * default, so no combo the player presses can flip the mode by accident. A
+ * buttons held equal its pcsx_rearmed_analog_combo option: L1+R1+Select by
+ * default, which a player can also press, and which is left as it is. A
  * press is three frames, one step at each input poll, which PCSX makes before
  * reading the pad and, later in the same frame, its options:
  *
