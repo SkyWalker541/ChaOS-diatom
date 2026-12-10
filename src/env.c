@@ -20,6 +20,7 @@
 #include "cheevos.h"
 #include "cheats.h"
 #include "diatom.h"
+#include "analog_press.h"          /* ChaOS: the DualShock's ANALOG button */
 
 #define MASK(x) ((x) & 0xffff)   /* experimental commands carry 0x10000 */
 
@@ -311,6 +312,36 @@ static int      g_stick_dpad = -1;   /* the launcher's Left Stick as D-Pad; -1 n
 
 void diatom_env_stick_dpad(int on) { g_stick_dpad = on; }
 
+/* ChaOS: the DualShock's ANALOG button (analog_press.h): whether this game's
+ * pad is the DualShock, the press under way, and the option it borrows */
+static bool     g_dualshock;
+static ap_stage g_ap;
+static char     g_ap_was[128];
+
+bool diatom_env_press_analog(void)
+{
+	if (!g_dualshock || g_ap != AP_IDLE || !diatom_options_get(ANALOG_COMBO_KEY))
+		return false;
+	g_ap = AP_ASKED;
+	return true;
+}
+
+/* One step a frame, at the core's input poll */
+static void analog_press_tick(void)
+{
+	ap_action act;
+
+	if (g_ap == AP_IDLE) return;
+	g_ap = ap_step(g_ap, &act);
+	if (act == AP_SET_COMBO &&
+	    !diatom_options_hold(ANALOG_COMBO_KEY, ANALOG_COMBO_HELD, g_ap_was, sizeof g_ap_was)) {
+		g_ap = AP_IDLE;
+		diatom_proto_send("ERROR\tcode=no_analog");
+	}
+	if (act == AP_RESTORE)
+		diatom_options_hold(ANALOG_COMBO_KEY, g_ap_was, NULL, 0);
+}
+
 static void note_controllers(const void *data)
 {
 	const struct retro_controller_info *ci = data;
@@ -333,7 +364,8 @@ unsigned diatom_env_analog_device(void)
 	int16_t ax[4];
 
 	g_core_reads_axes = false;
-	return diatom_port_input_axes(ax) ? g_analog_device : 0;
+	g_dualshock = diatom_port_input_axes(ax) && g_analog_device;
+	return g_dualshock ? g_analog_device : 0;
 }
 
 static bool env_cb(unsigned cmd, void *data)
@@ -455,6 +487,19 @@ static bool env_cb(unsigned cmd, void *data)
 		capture_descriptors((const struct retro_input_descriptor *)data);
 		return true;
 
+	/* ---- ChaOS: what PCSX says as the ANALOG button toggles --------------- */
+	/* Taken only in the press's own frame; any other message is refused as
+	 * it always was. retro_message and retro_message_ext both begin with
+	 * the text. */
+	case MASK(RETRO_ENVIRONMENT_SET_MESSAGE):
+	case MASK(RETRO_ENVIRONMENT_SET_MESSAGE_EXT): {
+		int on = (g_ap == AP_HOLD && data) ? ap_said(*(const char *const *)data) : -1;
+
+		if (on < 0) return false;
+		diatom_proto_send("ANALOG\ton=%d", on);
+		return true;
+	}
+
 	/* ---- accepted and ignored ------------------------------------------- */
 	case MASK(RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL):
 		return true;
@@ -530,6 +575,7 @@ static void cb_input_poll(void)
 {
 	diatom_port_input_poll();
 	turbo_tick();
+	analog_press_tick();   /* ChaOS */
 }
 
 /* Canonical button names. The protocol speaks these, never retropad numbers,
@@ -834,6 +880,11 @@ static int16_t cb_input_state(unsigned port, unsigned device,
 	}
 	if (port != 0 || device != RETRO_DEVICE_JOYPAD) return 0;
 
+	/* ChaOS: the ANALOG button's frame: L3 and R3, and nothing else, so the
+	 * buttons held equal the combo (analog_press.h) */
+	if (g_ap == AP_HOLD)
+		return id == RETRO_DEVICE_ID_JOYPAD_L3 || id == RETRO_DEVICE_ID_JOYPAD_R3;
+
 	state = diatom_port_input_state() & ~g_suppress;
 
 	/* ChaOS: the left stick as the d-pad - as the launcher's Left Stick as
@@ -951,6 +1002,9 @@ void diatom_env_bind(diatom_core *c, diatom_policy *p, diatom_port_caps *caps)
 	/* And the last core's disc tray (ChaOS) */
 	memset(&g_disk, 0, sizeof g_disk);
 	g_disk_set = false;
+	/* ChaOS: and the last game's DualShock and ANALOG press */
+	g_dualshock = false;
+	g_ap = AP_IDLE;
 
 	/* Bind the option table BEFORE set_environment: a core declares its
 	 * options from inside that call, and they must land in its own table. */

@@ -117,7 +117,7 @@ ifeq ($(PORT),pixel2)
   LDFLAGS += $(shell $(PKG_CONFIG) --libs $(PIXEL2_PKGS)) -lm -ldl -lpthread
 endif
 
-.PHONY: all clean check check-seam check-proto check-port check-cheats \
+.PHONY: all clean check check-seam check-analog-press check-proto check-port check-cheats \
         check-cheevos check-asan stub run-stub
 
 all: $(BIN)
@@ -158,7 +158,7 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-ptdrift check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields
+check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-ptdrift check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press
 
 # The checks that run without SDL, built with AddressSanitizer and
 # UndefinedBehaviorSanitizer into build/asan, so an overrun, a use after free
@@ -192,6 +192,12 @@ check-crts-fields:
 	@mkdir -p build
 	$(CC) -std=gnu11 -Wall -Wextra -O2 -Ishaders/pt -o build/crts_fields_test test/crts_fields_test.c shaders/crt/crts.c -lm
 	@./build/crts_fields_test
+
+# ChaOS: the DualShock's ANALOG button from the game menu (src/analog_press.h)
+check-analog-press:
+	@mkdir -p build
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -o build/analog_press_test test/analog_press_test.c
+	@./build/analog_press_test
 
 # ChaOS: the Brick Pro's sticks, uncalibrated and calibrated (port/port_sticks.h)
 check-sticks:

@@ -75,7 +75,7 @@ def check_that(name, cond, got):
     if not cond: fails.append(name)
 
 print("READY:", (r := drain(2.0)))
-check("proto version", [x for x in r if x.startswith("READY")][0].split("\t")[1], "proto=12")
+check("proto version", [x for x in r if x.startswith("READY")][0].split("\t")[1], "proto=13")
 
 # Before any RUN: identity must already be identity, not "everything unbound".
 send("MAP"); check("map is identity while idle", drain(), ["MAP\tmap=identity"])
@@ -91,6 +91,12 @@ check("labels, port 0 only, partial array", got,
        "INPUT\tid=start\tlabel=Pause"])
 
 send("MAP"); check("map starts identity", drain(), ["MAP\tmap=identity"])
+
+# ChaOS (proto=13): the DualShock's ANALOG button, asked of a game whose pad
+# isn't one (the stub declares no controllers, and the desktop has no sticks)
+# is refused out loud, not taken in silence and never pressed.
+send("PRESSANALOG"); check("ANALOG refused without a DualShock", drain(),
+                           ["ERROR\tcode=no_analog"])
 
 send("SETMAP\tmap=x:b,y:a"); check("setmap echoes", drain(), ["MAP\tmap=x:b,y:a"])
 

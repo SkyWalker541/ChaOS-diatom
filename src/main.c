@@ -1528,6 +1528,11 @@ static bool state_plane_msg(const diatom_msg *m)
 	case DIATOM_MSG_SETSTICKDPAD:
 		diatom_env_stick_dpad(m->on ? 1 : 0);
 		return true;
+	case DIATOM_MSG_PRESSANALOG:
+		/* ChaOS: done as the game runs on (analog_press.h) */
+		if (!g_core || !g_core->game_loaded || !diatom_env_press_analog())
+			diatom_proto_send("ERROR\tcode=no_analog");
+		return true;
 	case DIATOM_MSG_SETDISC:
 		if (!g_core || !g_core->game_loaded || !diatom_env_disc_set(m->index))
 			diatom_proto_send("ERROR\tcode=bad_disc\tmsg=%d", m->index);

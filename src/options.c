@@ -260,6 +260,24 @@ bool diatom_options_set(const char *key, const char *value)
 	return true;
 }
 
+/* ChaOS: the core's current value of `key` changed for a moment, with the
+ * old one copied to `was` to be put back the same way - not the launcher's
+ * intent (diatom_options_set), which outlives a core re-declaring. For the
+ * DualShock's ANALOG button (analog_press.h). False when the core has no such
+ * option or doesn't offer `value`. */
+bool diatom_options_hold(const char *key, const char *value, char *was, size_t cap)
+{
+	diatom_option *o = find(key);
+
+	if (!o || !value || !offered(o, value)) return false;
+	if (was && cap) snprintf(was, cap, "%s", o->value);
+	if (strcmp(o->value, value)) {
+		snprintf(o->value, sizeof o->value, "%s", value);
+		g_active->dirty = true;
+	}
+	return true;
+}
+
 /* Cores poll this every frame - all six measured do - so it must stay cheap and
  * must report a change exactly once. */
 bool diatom_options_take_update(void)

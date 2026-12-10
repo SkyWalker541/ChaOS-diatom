@@ -144,6 +144,10 @@ unsigned diatom_env_analog_device(void);
 /* ChaOS: the left stick as the d-pad: 1 always, 0 never, -1 (until the
  * launcher says) for a core that reads no axis */
 void diatom_env_stick_dpad(int on);
+/* ChaOS: press the DualShock's ANALOG button over the next three frames
+ * (analog_press.h); false when the game's pad isn't a DualShock or a press is
+ * already under way */
+bool diatom_env_press_analog(void);
 
 /* options.c - what a core can be configured with, and what it currently is.
  *
@@ -155,6 +159,8 @@ void        diatom_options_define_v2(const struct retro_core_options_v2 *v2);
 void        diatom_options_define_vars(const struct retro_variable *vars);
 const char *diatom_options_get(const char *key);
 bool        diatom_options_set(const char *key, const char *value);
+/* ChaOS: the core's value changed for a moment, the old one to `was` */
+bool        diatom_options_hold(const char *key, const char *value, char *was, size_t cap);
 bool        diatom_options_take_update(void);   /* consumes the flag */
 void        diatom_options_list(void);
 void        diatom_options_emit(void);   /* over the protocol, for a menu */
@@ -220,7 +226,11 @@ typedef enum {
 	DIATOM_MSG_SETCHEATS,  /* ChaOS: the cheats in force are those in `path`; "" none */
 	DIATOM_MSG_DISC,       /* ChaOS: report the discs, and which is in */
 	DIATOM_MSG_SETDISC,
-	DIATOM_MSG_SETSTICKDPAD, /* ChaOS: the left stick as the d-pad too, `on` = 1 | 0 */    /* ChaOS: put disc `index` in, from 0 */
+	DIATOM_MSG_SETSTICKDPAD, /* ChaOS: the left stick as the d-pad too, `on` = 1 | 0 */
+	/* ChaOS (proto=13): press the DualShock's ANALOG button as the game
+	 * runs on; ANALOG on=1|0 says what it became, ERROR code=no_analog when
+	 * the game has no DualShock */
+	DIATOM_MSG_PRESSANALOG,    /* ChaOS: put disc `index` in, from 0 */
 	/* ChaOS: back to the moment before the last LOAD of this game, kept in
 	 * memory; again, forward to where it was undone. UNDONE answers, or
 	 * ERROR code=undo_failed. (The state chords go the other way: MENU+R1,

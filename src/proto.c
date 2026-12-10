@@ -201,6 +201,7 @@ static void parse_line(char *line, diatom_msg *out)
 	else if (!strcmp(field, "DISC"))          out->kind = DIATOM_MSG_DISC;
 	else if (!strcmp(field, "SETDISC"))       out->kind = DIATOM_MSG_SETDISC;
 	else if (!strcmp(field, "SETSTICKDPAD"))  out->kind = DIATOM_MSG_SETSTICKDPAD;
+	else if (!strcmp(field, "PRESSANALOG"))   out->kind = DIATOM_MSG_PRESSANALOG;
 	else if (!strcmp(field, "UNDOLOAD"))      out->kind = DIATOM_MSG_UNDOLOAD;
 	else {
 		log_(DIATOM_LOG_WARN, "proto: ignoring unknown verb '%s'", field);
@@ -394,7 +395,10 @@ diatom_msg_kind diatom_proto_poll(diatom_msg *out, int timeout_ms, bool running)
 		 * an overlay laid over the picture too (a grid, a colour filter).
 		 * Additive; an old Diatom ignores them and draws the picture
 		 * centred, the overlay around it. */
-		diatom_proto_send("READY\tproto=12\tstate=%s", running ? "running" : "idle");
+		/* proto=13 (ChaOS) adds PRESSANALOG: the DualShock's ANALOG
+		 * button, from the game menu; ANALOG on= answers. Additive; bumped
+		 * so a launcher offers the row only to a Diatom that presses it. */
+		diatom_proto_send("READY\tproto=13\tstate=%s", running ? "running" : "idle");
 		/* A displaced launcher is a vanished one, and every loop already
 		 * knows what that means - the in-game menu resumes the game. Said
 		 * after READY, so the new launcher hears where things stand first. */
