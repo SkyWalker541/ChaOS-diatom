@@ -1693,6 +1693,7 @@ static int run_session_inner(const diatom_session *sn)
 	/* The sound rate the resampler uses: the announced one, or what the core
 	 * really sends where that is known to differ (sound_rate). */
 	double   audio_rate = 0.0;
+	bool     audio_pending = false;   /* ChaOS: the device opens at the first frame played */
 
 	/* Every game starts from identity and from an unknown level, so a launcher
 	 * that sends no map gets no map, and the first poll reports where the
@@ -1855,9 +1856,14 @@ static int run_session_inner(const diatom_session *sn)
 	if (audio_rate != av.timing.sample_rate)
 		printf("diatom: Super Game Boy timing: resampling from %.0f Hz, "
 		       "not the %.0f Hz announced\n", audio_rate, av.timing.sample_rate);
-	diatom_audio_configure(audio_rate, g_caps.audio_rate,
-	                       diatom_port_audio_start() ? g_caps.audio_buffer_frames : 0);
-	diatom_audio_prime();
+	/* ChaOS: the device itself opens at the first frame played (below),
+	 * after the loop has taken a pause already asked for: a game resumed at
+	 * power-on is paused before it plays (the launcher's PAUSE follows RUN),
+	 * and on the Brick Pro opening the codec for it only to let it go as the
+	 * menu came up popped (the maintainer, 2026-12-11). A port that keeps
+	 * its device has it open already, and nothing changes there. */
+	diatom_audio_configure(audio_rate, g_caps.audio_rate, g_caps.audio_buffer_frames);
+	audio_pending = true;
 
 	/* The rect is computed from BASE geometry and does not move again unless
 	 * the user asks.
@@ -2406,6 +2412,7 @@ static int run_session_inner(const diatom_session *sn)
 					 * let go in the menu on the Brick Pro (menu_pause). Not
 					 * fatal: the write path drops without one. */
 					diatom_port_audio_start();
+					audio_pending = false;
 
 					/* And the device played the sound buffer out meanwhile, so
 					 * it is filled back to target before the first frame. */
@@ -2457,6 +2464,16 @@ static int run_session_inner(const diatom_session *sn)
 			}
 		}
 		prev_buttons = buttons;
+
+		/* ChaOS: the first frame played: the device now (see audio_pending).
+		 * Capacity 0 when it will not open, which turns rate control off, as
+		 * it was at the start before. */
+		if (audio_pending) {
+			audio_pending = false;
+			if (!diatom_port_audio_start())
+				diatom_audio_configure(audio_rate, g_caps.audio_rate, 0);
+			diatom_audio_prime();
+		}
 
 		{
 			size_t q = diatom_port_audio_queued();

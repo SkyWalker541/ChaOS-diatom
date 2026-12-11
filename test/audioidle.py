@@ -116,13 +116,23 @@ def run(releases):
 
             send("STOP"); drain(0.8)
             ck(count(LETGO) == 3, "the device is let go when the game ends")
+            # A game resumed at power-on: RUN, and PAUSE straight after on the
+            # same socket, as the launcher sends them. Opening the codec for it
+            # only to let it go as the menu came up popped (2026-12-11).
+            send(f"RUN\tcore={STUB}"); send("PAUSE"); drain(1.2)
+            ck(any(l.startswith("PAUSED") for l in got[-20:]), "a game resumed at power-on pauses")
+            ck(count(OPENED) == 3, "and opens nothing before it is resumed")
+            send("RESUME"); drain(0.6)
+            ck(count(OPENED) == 4, "it opens as the game resumes")
+            send("STOP"); drain(0.8)
+            ck(count(LETGO) == 4, "and is let go when it ends")
             send("PREMAP"); drain(0.3)
-            ck(count(OPENED) == 3, "and nothing opens it again between games")
+            ck(count(OPENED) == 4, "and nothing opens it again between games")
 
             send(f"RUN\tcore={STUB}"); drain(1.0)
-            ck(count(OPENED) == 4, "the next game opens it again")
+            ck(count(OPENED) == 5, "the next game opens it again")
             send("STOP"); drain(0.8)
-            ck(count(LETGO) == 4, "and lets it go when it ends")
+            ck(count(LETGO) == 5, "and lets it go when it ends")
         else:
             print("audioidle: every other port, as before")
             send("PREMAP"); drain(0.4)
