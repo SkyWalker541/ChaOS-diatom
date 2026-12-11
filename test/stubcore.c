@@ -39,6 +39,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <unistd.h>
 
 #include "libretro.h"
 
@@ -72,6 +73,16 @@ void retro_set_environment(retro_environment_t cb)
 	bool no_game = true;
 	env = cb;
 	cb(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &no_game);
+	/* STUBCORE_DUALSHOCK=FILE: while FILE exists, a DualShock declared as
+	 * PCSX does, and the pad Diatom plugs in said (test/padreset.py) */
+	if (getenv("STUBCORE_DUALSHOCK") && access(getenv("STUBCORE_DUALSHOCK"), F_OK) == 0) {
+		static const struct retro_controller_description pads[] = {
+			{ "Standard", RETRO_DEVICE_JOYPAD },
+			{ "DualShock", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 1) },
+		};
+		static const struct retro_controller_info ci[] = { { pads, 2 }, { NULL, 0 } };
+		cb(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void *)ci);
+	}
 	/* STUBCORE_LOG: an INFO line every 10 frames, as a chatty core's (test/corelog.py) */
 	if (getenv("STUBCORE_LOG")) {
 		struct retro_log_callback l = { 0 };
@@ -113,7 +124,11 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
 }
 
 void retro_set_controller_port_device(unsigned port, unsigned device)
-{ (void)port; (void)device; }
+{
+	/* STUBCORE_DUALSHOCK: the pad Diatom plugs in, said (test/padreset.py) */
+	if (getenv("STUBCORE_DUALSHOCK"))
+		fprintf(stderr, "stub: port %u pad %u\n", port, device);
+}
 
 /* Deliberate faults. `volatile` throughout and no inlining, because -O2 is
  * entitled to assume undefined behavior never happens: an unguarded null store

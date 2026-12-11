@@ -1002,9 +1002,14 @@ void diatom_env_bind(diatom_core *c, diatom_policy *p, diatom_port_caps *caps)
 	/* And the last core's disc tray (ChaOS) */
 	memset(&g_disk, 0, sizeof g_disk);
 	g_disk_set = false;
-	/* ChaOS: and the last game's DualShock and ANALOG press */
+	/* ChaOS: and the last game's DualShock and ANALOG press, and the last
+	 * core's DualShock id: a core that declares no controllers never calls
+	 * note_controllers, and a game on it after a PlayStation game on the
+	 * Brick Pro was plugged with PCSX's DualShock id (the review,
+	 * 2026-12-10; test/padreset.py) */
 	g_dualshock = false;
 	g_ap = AP_IDLE;
+	g_analog_device = 0;
 
 	/* Bind the option table BEFORE set_environment: a core declares its
 	 * options from inside that call, and they must land in its own table. */

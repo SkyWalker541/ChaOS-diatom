@@ -593,10 +593,14 @@ void diatom_port_input_poll(void)
 uint32_t diatom_port_input_state(void) { return g_buttons; }
 
 /* ChaOS: no sticks here */
+/* ChaOS: DIATOM_TEST_STICKS=1, for test/padreset.py only: a device with
+ * sticks, as the Brick Pro, so a core's DualShock is plugged in */
 bool diatom_port_input_axes(int16_t out[4])
 {
+	const char *t = getenv("DIATOM_TEST_STICKS");
+
 	out[0] = out[1] = out[2] = out[3] = 0;
-	return false;
+	return t && !strcmp(t, "1");
 }
 
 /* Nothing queues here: the poll reads the keyboard as it is now. */
