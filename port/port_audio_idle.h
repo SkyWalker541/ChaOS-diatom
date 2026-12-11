@@ -14,7 +14,11 @@
  * amplifier off first, when no stream is left open.
  *
  * A device that releases lets the DEFAULT device (the codec) go when no game
- * plays, and opens it again at the next game. A named sink, a Bluetooth
+ * plays, and opens it again at the next game. "No game plays" includes a
+ * game paused in its menu (2026-12-11, the maintainer: the squelch in the
+ * pause menu, and seconds after a restart into a paused game): the device
+ * goes as the menu opens and comes back as the game resumes (src/main.c,
+ * menu_pause). A named sink, a Bluetooth
  * headset, stays open as before: closing one can hang on a stalled sink
  * (port/brick.c, at g_audio_dev), and a headset gains nothing from it. A
  * device that doesn't release keeps its device ready, as it always has. */

@@ -185,10 +185,20 @@ void diatom_port_audio_idle(void)
 		break;
 	case AIDLE_CLOSE:
 		/* Only the default device, the codec through dmix, ever reaches
-		 * here: no stalled sink to join (port/brick.c, at g_audio_dev) */
+		 * here: no stalled sink to join (port/brick.c, at g_audio_dev).
+		 * What is queued plays out first (at most 120 ms), as it did
+		 * before, so a pause never cuts a sound mid-wave: SDL's queue,
+		 * then one period of the device's (1024 frames, 21 ms). */
+		{
+			int waited;
+
+			for (waited = 0; waited < 100 && SDL_GetQueuedAudioSize(g_audio) > 0; waited += 5)
+				SDL_Delay(5);
+			SDL_Delay(25);
+		}
 		SDL_CloseAudioDevice(g_audio);
 		g_audio = 0;
-		diatom_port_log(DIATOM_LOG_INFO, "audio: the default device let go until the next game");
+		diatom_port_log(DIATOM_LOG_INFO, "audio: the default device let go until a game plays");
 		break;
 	case AIDLE_KEEP:
 		break;

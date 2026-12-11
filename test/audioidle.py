@@ -12,8 +12,12 @@ holds the HOST to, on the desktop build told to behave as the Pro's port
 - the device is let go when the game ends, and the next game opens it again;
 - the default asked for between games is noted, not opened, and a headset
   that won't open then leaves the codec let go (not the default at once);
+- a game paused in its menu lets it go too, PREMAP in the menu leaves it
+  let go (a game resumed at power-on is paused before the launcher draws),
+  and the game takes it back as it resumes (2026-12-11: the squelch in the
+  pause menu, and seconds after a restart into a paused game);
 - without the switch, as every port but the Pro's: PREMAP opens the device
-  and it stays open after a game, as before.
+  and it stays open after a game, and through its menu, as before.
 
 Against the stub core, SDL's dummy audio. A few seconds; skipped with no
 binary."""
@@ -97,20 +101,38 @@ def run(releases):
             ck(count(LETGO) == 0 and count("audio: closed") == 0,
                "and so does the default asked for during it")
 
+            send("PAUSE"); drain(0.6)
+            ck(any(l.startswith("PAUSED") for l in got), "the game pauses for its menu")
+            ck(count(LETGO) == 1, "the device is let go in the game's menu")
+            send("PREMAP"); drain(0.4)
+            ck(count(OPENED) == 1, "PREMAP in the game's menu leaves it let go")
+            send("SETAUDIO\tdevice="); drain(0.3)
+            ck(count(OPENED) == 1, "and so does the default asked for in it")
+            send("RESUME"); drain(0.6)
+            ck(count(OPENED) == 2, "the game takes it back as it resumes")
+            send("PAUSE"); drain(0.6)
+            send("RESUME"); drain(0.6)
+            ck(count(LETGO) == 2 and count(OPENED) == 3, "and again, each pause")
+
             send("STOP"); drain(0.8)
-            ck(count(LETGO) == 1, "the device is let go when the game ends")
+            ck(count(LETGO) == 3, "the device is let go when the game ends")
             send("PREMAP"); drain(0.3)
-            ck(count(OPENED) == 1, "and nothing opens it again between games")
+            ck(count(OPENED) == 3, "and nothing opens it again between games")
 
             send(f"RUN\tcore={STUB}"); drain(1.0)
-            ck(count(OPENED) == 2, "the next game opens it again")
+            ck(count(OPENED) == 4, "the next game opens it again")
             send("STOP"); drain(0.8)
-            ck(count(LETGO) == 2, "and lets it go when it ends")
+            ck(count(LETGO) == 4, "and lets it go when it ends")
         else:
             print("audioidle: every other port, as before")
             send("PREMAP"); drain(0.4)
             ck(count(OPENED) == 1, "PREMAP opens the device")
             send(f"RUN\tcore={STUB}"); drain(1.0)
+            send("PAUSE"); drain(0.6)
+            send("PREMAP"); drain(0.3)
+            send("RESUME"); drain(0.6)
+            ck(count(OPENED) == 1 and count(LETGO) == 0,
+               "a game keeps it through its menu")
             send("STOP"); drain(0.8)
             ck(count(OPENED) == 1 and count(LETGO) == 0,
                "a game keeps it, and it stays open after")
