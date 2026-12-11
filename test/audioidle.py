@@ -123,10 +123,11 @@ def run(releases):
 
             send("STOP"); drain(0.8)
             ck(count(LETGO) == 3, "the device is let go when the game ends")
-            # A game resumed at power-on: RUN, and PAUSE straight after on the
-            # same socket, as the launcher sends them. Opening the codec for it
+            # A game resumed at power-on: RUN, and PAUSE behind the launcher's
+            # other lines on the same socket (seven on a Brick Pro's log), read
+            # one a frame. Opening the codec for it
             # only to let it go as the menu came up popped (2026-12-11).
-            send(f"RUN\tcore={STUB}"); send("PAUSE"); drain(1.2)
+            send(f"RUN\tcore={STUB}"); [send("SETIDLE\tms=300000") for _ in range(7)]; send("PAUSE"); drain(1.2)
             ck(any(l.startswith("PAUSED") for l in got[-20:]), "a game resumed at power-on pauses")
             ck(count(OPENED) == 3, "and opens nothing before it is resumed")
             send("RESUME"); drain(0.6)
@@ -159,7 +160,7 @@ def run(releases):
         # Every port: a game resumed at power-on, stopped from its menu,
         # played no sound (the frame before the pause was heard under the
         # menu, on the plain Brick too: the maintainer, 2026-12-11)
-        send(f"RUN\tcore={STUB}"); send("PAUSE"); drain(1.2)
+        send(f"RUN\tcore={STUB}"); [send("SETIDLE\tms=300000") for _ in range(7)]; send("PAUSE"); drain(1.2)
         send("STOP"); drain(0.8)
         ck(out_samples(text()) == 0,
            "a game resumed at power-on is silent until resumed (%d samples)" % out_samples(text()))

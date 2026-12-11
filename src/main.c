@@ -1694,6 +1694,7 @@ static int run_session_inner(const diatom_session *sn)
 	 * really sends where that is known to differ (sound_rate). */
 	double   audio_rate = 0.0;
 	bool     audio_pending = false;   /* ChaOS: the device opens at the first frame played */
+	bool     msg_waiting = true;      /* ChaOS: the last poll found a message (audio_pending) */
 
 	/* Every game starts from identity and from an unknown level, so a launcher
 	 * that sends no map gets no map, and the first poll reports where the
@@ -2220,7 +2221,13 @@ static int run_session_inner(const diatom_session *sn)
 
 		if (diatom_proto_active()) {
 			diatom_msg m;
-			switch (diatom_proto_poll(&m, 0, true)) {
+			diatom_msg_kind got = diatom_proto_poll(&m, 0, true);
+
+			/* ChaOS: one a frame, so a PAUSE sent with RUN can wait behind
+			 * the launcher's other lines for it (its controls, cheats,
+			 * achievements: seven frames on a Brick Pro, 2026-12-11) */
+			msg_waiting = got != DIATOM_MSG_NONE;
+			switch (got) {
 			case DIATOM_MSG_STOP: stop = true; break;
 			case DIATOM_MSG_QUIT: stop = true; g_quit_requested = true; break;
 			/* Consumed at the top of the next frame, beside the MENU press it
@@ -2473,7 +2480,11 @@ static int run_session_inner(const diatom_session *sn)
 		/* ChaOS: the first frame played: the device now (see audio_pending).
 		 * Capacity 0 when it will not open, which turns rate control off, as
 		 * it was at the start before. */
-		if (audio_pending) {
+		/* ...once the launcher's lines sent with RUN are all read: one of them
+		 * may be a PAUSE (a game resumed at power-on), and until then the
+		 * game is not known to be playing (the maintainer, 2026-12-11). With
+		 * no launcher, at once; half a second at most, whatever comes. */
+		if (audio_pending && (!msg_waiting || !diatom_proto_active() || frames >= 30)) {
 			audio_pending = false;
 			g_audio_warmup = false;   /* heard from here (the warmup's above) */
 			if (!diatom_port_audio_start())
