@@ -1980,7 +1980,11 @@ static int run_session_inner(const diatom_session *sn)
 				                    g_policy.pixfmt, g_dst,
 				                    g_filter);
 		}
-		g_audio_warmup = false;
+		/* ChaOS: still quiet for the loop's first frame, which runs before
+		 * the loop takes a pause already asked for (a game resumed at
+		 * power-on): its sound played out under the menu, on every device
+		 * (the maintainer, 2026-12-11). Heard from the first frame played
+		 * (audio_pending, below). */
 		printf("diatom: warmup 3 frames in %.1f ms\n",
 		       (diatom_port_now_us() - w0) / 1000.0);
 	}
@@ -2413,6 +2417,7 @@ static int run_session_inner(const diatom_session *sn)
 					 * fatal: the write path drops without one. */
 					diatom_port_audio_start();
 					audio_pending = false;
+					g_audio_warmup = false;
 
 					/* And the device played the sound buffer out meanwhile, so
 					 * it is filled back to target before the first frame. */
@@ -2470,6 +2475,7 @@ static int run_session_inner(const diatom_session *sn)
 		 * it was at the start before. */
 		if (audio_pending) {
 			audio_pending = false;
+			g_audio_warmup = false;   /* heard from here (the warmup's above) */
 			if (!diatom_port_audio_start())
 				diatom_audio_configure(audio_rate, g_caps.audio_rate, 0);
 			diatom_audio_prime();
