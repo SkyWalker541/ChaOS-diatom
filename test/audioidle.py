@@ -37,6 +37,13 @@ def ck(ok, what):
     if not ok: fails.append(what)
 
 
+def out_samples(txt):
+    """the last session's 'audio OUT ... N of M samples non-zero': N"""
+    import re
+    m = re.findall(r"audio OUT .*?, (\d+) of \d+ samples non-zero", txt)
+    return int(m[-1]) if m else -1
+
+
 def run(releases):
     tmp = tempfile.mkdtemp(prefix="audioidle-")
     log = f"{tmp}/log"
@@ -149,6 +156,13 @@ def run(releases):
             send("SETAUDIO\tdevice=no such sink anywhere"); drain(0.3)
             ck(count(OPENED) == 2,
                "a headset that won't open between games falls back to the default, as before")
+        # Every port: a game resumed at power-on, stopped from its menu,
+        # played no sound (the frame before the pause was heard under the
+        # menu, on the plain Brick too: the maintainer, 2026-12-11)
+        send(f"RUN\tcore={STUB}"); send("PAUSE"); drain(1.2)
+        send("STOP"); drain(0.8)
+        ck(out_samples(text()) == 0,
+           "a game resumed at power-on is silent until resumed (%d samples)" % out_samples(text()))
         send("QUIT"); drain(0.5)
     finally:
         try:
