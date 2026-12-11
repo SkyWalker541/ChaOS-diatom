@@ -117,7 +117,7 @@ ifeq ($(PORT),pixel2)
   LDFLAGS += $(shell $(PKG_CONFIG) --libs $(PIXEL2_PKGS)) -lm -ldl -lpthread
 endif
 
-.PHONY: all clean check check-seam check-analog-press check-proto check-port check-cheats \
+.PHONY: all clean check check-seam check-analog-press check-audio-idle check-audioidle check-proto check-port check-cheats \
         check-cheevos check-asan stub run-stub
 
 all: $(BIN)
@@ -158,7 +158,7 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-ptdrift check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press
+check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-ptdrift check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle
 
 # The checks that run without SDL, built with AddressSanitizer and
 # UndefinedBehaviorSanitizer into build/asan, so an overrun, a use after free
@@ -192,6 +192,13 @@ check-crts-fields:
 	@mkdir -p build
 	$(CC) -std=gnu11 -Wall -Wextra -O2 -Ishaders/pt -o build/crts_fields_test test/crts_fields_test.c shaders/crt/crts.c -lm
 	@./build/crts_fields_test
+
+# ChaOS: the Brick Pro's codec let go while no game plays (port/port_audio_idle.h)
+check-audio-idle:
+	@mkdir -p build
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -o build/audio_idle_test test/audio_idle_test.c
+	@./build/audio_idle_test
+	@python3 test/aidle_same.py
 
 # ChaOS: the DualShock's ANALOG button from the game menu (src/analog_press.h)
 check-analog-press:
@@ -278,6 +285,11 @@ FRESH_IF_BUILT = @if [ -e $(BIN) ]; then $(MAKE) --no-print-directory $(BIN) $(S
 # ChaOS: rewinding past the oldest save, then letting go (test/rewind_end.py)
 check-rewind-end: $(STUB)
 	@python3 test/rewind_end.py
+
+# ChaOS: the sound device while no game plays, through the host (test/audioidle.py)
+check-audioidle: $(STUB)
+	$(FRESH_IF_BUILT)
+	@python3 test/audioidle.py
 
 # ChaOS: the state chords and Undo Load (test/statekeys.py)
 check-statekeys: $(STUB)

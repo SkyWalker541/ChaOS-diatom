@@ -42,6 +42,7 @@
 
 #include "diatom_port.h"
 #include "ladder.h"
+#include "port_audio_idle.h"
 #include "port_clock.h"
 #include "port_cpufreq.h"
 #include "port_sticks.h"
@@ -121,6 +122,10 @@ static size_t         g_bz_frame_cap;
 #define BG(x, y) (g_bz_bg ? g_bz_bg[(size_t)(y) * g_vinfo.xres + (size_t)(x)] : g_opaque)
 
 static SDL_AudioDeviceID g_audio;
+/* ChaOS: the default device let go while no game plays (port_audio_idle.h):
+ * on the Brick Pro, found at init. g_audio_idle: no game plays now. */
+static bool              g_audio_releases;
+static bool              g_audio_idle = true;
 static int               g_pad_fd = -1;  /* "Brick Gamepad": every button */
 static bool              g_quit;
 static uint32_t          g_buttons;
@@ -1076,6 +1081,22 @@ bool diatom_port_audio_set(const char *name, char *actual, size_t cap)
 	const char *want = name ? name : "";
 	bool ok;
 
+	/* aidle: begin defer */
+	/* ChaOS: the default asked for while no game plays, on a device that
+	 * lets it go: noted, and opened at the next game. A headset left at
+	 * idle is closed here as audio_open would close it. */
+	if (aidle_set_defers(g_audio_releases, g_audio_idle, want)) {
+		if (g_audio) {
+			SDL_CloseAudioDevice(g_audio);
+			g_audio = 0;
+			diatom_port_log(DIATOM_LOG_INFO, "audio: closed; the default opens with the next game");
+		}
+		g_audio_dev[0] = '\0';
+		diatom_port_audio_get(actual, cap);
+		return true;
+	}
+	/* aidle: end */
+
 	/* Already there. A write on the state plane is idempotent, so re-stating
 	 * the current device must not close and reopen a working sink: that drops
 	 * whatever is queued and costs a fresh A2DP stream setup. Repeated writes
@@ -1096,7 +1117,12 @@ bool diatom_port_audio_set(const char *name, char *actual, size_t cap)
 		diatom_port_log(DIATOM_LOG_WARN, msg);
 		/* The default, and if even that will not open, silence - which the
 		 * write path already handles. Never a reason to stop. */
-		if (audio_open(NULL)) g_audio_dev[0] = '\0';
+		/* aidle: begin fallback */
+		if (!aidle_fallback_opens(g_audio_releases, g_audio_idle))
+			g_audio_dev[0] = '\0';
+		else if (audio_open(NULL))
+			g_audio_dev[0] = '\0';
+		/* aidle: end */
 	} else {
 		snprintf(g_audio_dev, sizeof g_audio_dev, "%s", name ? name : "");
 	}
@@ -1113,6 +1139,7 @@ bool diatom_port_audio_set(const char *name, char *actual, size_t cap)
  * nothing when it fails. */
 bool diatom_port_audio_start(void)
 {
+	g_audio_idle = false;
 	if (g_audio) return true;
 	if (audio_open(NULL)) {
 		g_audio_dev[0] = '\0';
@@ -1121,6 +1148,30 @@ bool diatom_port_audio_start(void)
 	fprintf(stderr, "audio unavailable (%s); continuing without sound\n", SDL_GetError());
 	return false;
 }
+
+/* aidle: begin idle (the same in port/brick.c and port/desktop.c:
+ * check-audio-idle compares them) */
+void diatom_port_audio_idle(void)
+{
+	switch (aidle_on_idle(g_audio_releases, g_audio != 0, g_audio_dev)) {
+	case AIDLE_OPEN:
+		/* As diatom_port_audio_start, without its "continuing without
+		 * sound": no game is continuing; the next one tries again */
+		if (audio_open(NULL)) g_audio_dev[0] = '\0';
+		break;
+	case AIDLE_CLOSE:
+		/* Only the default device, the codec through dmix, ever reaches
+		 * here: no stalled sink to join (port/brick.c, at g_audio_dev) */
+		SDL_CloseAudioDevice(g_audio);
+		g_audio = 0;
+		diatom_port_log(DIATOM_LOG_INFO, "audio: the default device let go until the next game");
+		break;
+	case AIDLE_KEEP:
+		break;
+	}
+	g_audio_idle = true;
+}
+/* aidle: end */
 
 void diatom_port_audio_get(char *out, size_t cap)
 {
@@ -1195,6 +1246,23 @@ bool diatom_port_init(diatom_port_caps *out)
 
 	/* No audio here: it opens once the launcher has drawn, or at the first
 	 * game; see diatom_port_audio_start. */
+	/* ChaOS: the Brick Pro's codec is let go while no game plays
+	 * (port_audio_idle.h). Its model, as its device tree names it
+	 * (ChaOS's brickpro.dtb, which boot.scr loads on a Pro). */
+	{
+		char model[64] = "";
+		FILE *mf = fopen("/proc/device-tree/model", "r");
+
+		if (mf) {
+			size_t got = fread(model, 1, sizeof model - 1, mf);
+
+			model[got] = '\0';
+			fclose(mf);
+		}
+		g_audio_releases = strstr(model, "Brick Pro") != NULL;
+		if (g_audio_releases)
+			diatom_port_log(DIATOM_LOG_INFO, "brick: the sound device is let go between games (Brick Pro)");
+	}
 
 	input_open();
 

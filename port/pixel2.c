@@ -1374,6 +1374,14 @@ bool diatom_port_audio_start(void)
 	return false;
 }
 
+/* ChaOS: kept ready between games, as before (diatom_port.h): as
+ * diatom_port_audio_start, without its "continuing without sound", as no game
+ * is continuing; the next one tries again. */
+void diatom_port_audio_idle(void)
+{
+	if (!g_audio && audio_open(NULL)) g_audio_dev[0] = '\0';
+}
+
 void diatom_port_audio_get(char *out, size_t cap)
 {
 	if (out && cap) snprintf(out, cap, "%s", g_audio_dev);

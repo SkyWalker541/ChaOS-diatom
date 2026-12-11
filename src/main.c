@@ -1566,9 +1566,16 @@ static bool state_plane_msg(const diatom_msg *m)
 	case DIATOM_MSG_SETCHANNELS: channels_set(m);  return true;
 	case DIATOM_MSG_PREMAP:
 		/* The launcher has drawn: the cores and the sound device, which both
-		 * waited so as not to compete with its start. */
+		 * waited so as not to compete with its start. ChaOS: the sound
+		 * device as the port keeps it while no game plays, ready or let go
+		 * (diatom_port_audio_idle); every session opens it itself. Only
+		 * with no game in flight: PREMAP can come during one (a game resumed
+		 * at power-on starts before the launcher draws), and the Brick Pro's
+		 * port would let that game's sound go; there it opens the device if
+		 * the game's own open failed, as PREMAP always did. */
 		premap_go();
-		diatom_port_audio_start();
+		if (g_phase == PHASE_IDLE) diatom_port_audio_idle();
+		else                       diatom_port_audio_start();
 		return true;
 	case DIATOM_MSG_SPEED:    speed_emit();      return true;
 	case DIATOM_MSG_DISPLAY:
@@ -2817,6 +2824,8 @@ int main(int argc, char **argv)
 					if (!strcmp(diatom_modes[k].name, m.dmode)) { sn.mode = k; break; }
 			}
 			run_session(&sn);   /* its own ERROR/EXIT is the report */
+			/* ChaOS: no game plays now; see diatom_port_audio_idle. */
+			diatom_port_audio_idle();
 
 			/* The options the launcher sent were for THAT game. Cores are
 			 * resident and several systems share one, so a value left

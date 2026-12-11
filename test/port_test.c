@@ -102,6 +102,18 @@ int main(void)
 	ck(!(queued_before > 0 && queued_after == 0),
 	   "does not throw away what was already queued");
 
+	/* ChaOS: the host calls this at PREMAP and after every game. A port that
+	 * keeps its device ready (this one; the Brick Pro's lets the codec go:
+	 * check-audio-idle) must keep a working stream as it is. */
+	printf("no game playing (diatom_port_audio_idle):\n");
+	diatom_port_audio_write(buf, 512);
+	queued_before = diatom_port_audio_queued();
+	diatom_port_audio_idle();
+	ck(!(queued_before > 0 && diatom_port_audio_queued() == 0),
+	   "a port that keeps its device keeps what is queued");
+	ck(diatom_port_audio_start(), "and the next game finds it open");
+	ck(diatom_port_audio_write(buf, 512) > 0, "with audio flowing");
+
 	printf("the queue respects the capacity it advertises:\n");
 	for (i = 0; i < 64; i++) diatom_port_audio_write(buf, 512);
 	ck(caps.audio_buffer_frames == 0 ||

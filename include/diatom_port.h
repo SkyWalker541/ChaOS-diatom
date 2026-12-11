@@ -264,6 +264,20 @@ bool diatom_port_audio_set(const char *name, char *actual, size_t cap);
  * sound. */
 bool diatom_port_audio_start(void);
 
+/* ChaOS: no game plays now - the launcher has drawn (PREMAP), or a game has
+ * ended. The host calls this in place of diatom_port_audio_start at PREMAP,
+ * and after every session; the next session's diatom_port_audio_start opens
+ * whatever is needed again.
+ *
+ * Most ports keep their device ready, as diatom_port_audio_start does. A
+ * port whose idle stream costs something lets the default device go: on the
+ * Brick Pro an open stream keeps the codec's output stages and the speaker's
+ * amplifier powered, and they carry the board's noise as static with
+ * nothing playing (port/port_audio_idle.h). A device the host named with
+ * diatom_port_audio_set (a headset) stays open either way, and while idle,
+ * such a port only notes a return to the default. */
+void diatom_port_audio_idle(void);
+
 /* MUTE, which this port OBEYS rather than owns.
  *
  * The launcher reads a hardware switch and cuts the analog stage, which sits

@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "diatom_port.h"
+#include "port_audio_idle.h"
 #include "port_clock.h"
 #include "shade.h"
 
@@ -35,6 +36,12 @@ static int           g_tex_w, g_tex_h;
 static Uint32        g_tex_fmt;
 static diatom_filter g_tex_filter;
 static SDL_AudioDeviceID g_audio;
+/* ChaOS: kept ready between games, as before (diatom_port.h). With
+ * DIATOM_TEST_AUDIO_RELEASES=1, for test/audioidle.py only, the default
+ * device is let go between games as the Brick Pro's port does (port/brick.c),
+ * so the host's side of it can be driven without a Pro. */
+static bool g_audio_releases;
+static bool g_audio_idle = true;
 static bool          g_quit;
 static uint32_t      g_buttons;
 
@@ -100,6 +107,22 @@ bool diatom_port_audio_set(const char *name, char *actual, size_t cap)
 	const char *want = name ? name : "";
 	bool ok;
 
+	/* aidle: begin defer */
+	/* ChaOS: the default asked for while no game plays, on a device that
+	 * lets it go: noted, and opened at the next game. A headset left at
+	 * idle is closed here as audio_open would close it. */
+	if (aidle_set_defers(g_audio_releases, g_audio_idle, want)) {
+		if (g_audio) {
+			SDL_CloseAudioDevice(g_audio);
+			g_audio = 0;
+			diatom_port_log(DIATOM_LOG_INFO, "audio: closed; the default opens with the next game");
+		}
+		g_audio_dev[0] = '\0';
+		diatom_port_audio_get(actual, cap);
+		return true;
+	}
+	/* aidle: end */
+
 	/* Already there. A write on the state plane is idempotent, so re-stating
 	 * the current device must not close and reopen a working sink: that drops
 	 * whatever is queued and costs a fresh A2DP stream setup. Repeated writes
@@ -118,7 +141,12 @@ bool diatom_port_audio_set(const char *name, char *actual, size_t cap)
 		snprintf(msg, sizeof msg, "audio: %s unavailable (%s); using the default",
 		         name && *name ? name : "the default device", SDL_GetError());
 		diatom_port_log(DIATOM_LOG_WARN, msg);
-		if (audio_open(NULL)) g_audio_dev[0] = '\0';
+		/* aidle: begin fallback */
+		if (!aidle_fallback_opens(g_audio_releases, g_audio_idle))
+			g_audio_dev[0] = '\0';
+		else if (audio_open(NULL))
+			g_audio_dev[0] = '\0';
+		/* aidle: end */
 	} else {
 		snprintf(g_audio_dev, sizeof g_audio_dev, "%s", name ? name : "");
 	}
@@ -135,6 +163,7 @@ bool diatom_port_audio_set(const char *name, char *actual, size_t cap)
  * nothing when it fails. */
 bool diatom_port_audio_start(void)
 {
+	g_audio_idle = false;
 	if (g_audio) return true;
 	if (audio_open(NULL)) {
 		g_audio_dev[0] = '\0';
@@ -144,6 +173,30 @@ bool diatom_port_audio_start(void)
 	return false;
 }
 
+/* aidle: begin idle (the same in port/brick.c and port/desktop.c:
+ * check-audio-idle compares them) */
+void diatom_port_audio_idle(void)
+{
+	switch (aidle_on_idle(g_audio_releases, g_audio != 0, g_audio_dev)) {
+	case AIDLE_OPEN:
+		/* As diatom_port_audio_start, without its "continuing without
+		 * sound": no game is continuing; the next one tries again */
+		if (audio_open(NULL)) g_audio_dev[0] = '\0';
+		break;
+	case AIDLE_CLOSE:
+		/* Only the default device, the codec through dmix, ever reaches
+		 * here: no stalled sink to join (port/brick.c, at g_audio_dev) */
+		SDL_CloseAudioDevice(g_audio);
+		g_audio = 0;
+		diatom_port_log(DIATOM_LOG_INFO, "audio: the default device let go until the next game");
+		break;
+	case AIDLE_KEEP:
+		break;
+	}
+	g_audio_idle = true;
+}
+/* aidle: end */
+
 void diatom_port_audio_get(char *out, size_t cap)
 {
 	if (out && cap) snprintf(out, cap, "%s", g_audio_dev);
@@ -151,6 +204,8 @@ void diatom_port_audio_get(char *out, size_t cap)
 
 bool diatom_port_init(diatom_port_caps *out)
 {
+	g_audio_releases = getenv("DIATOM_TEST_AUDIO_RELEASES") &&
+	                   !strcmp(getenv("DIATOM_TEST_AUDIO_RELEASES"), "1");
 
 	/* Audio is initialised SEPARATELY and is allowed to fail. A subsystem that
 	 * will not come up must not take the rest of the port with it - see the
