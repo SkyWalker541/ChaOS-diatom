@@ -1049,6 +1049,11 @@ static bool state_msg(const diatom_msg *m)
 	}
 }
 
+/* ChaOS: a game paused in its menu: its sound device is as between games
+ * (menu_pause), and PREMAP mustn't open it again (handle_common). Set in
+ * menu_pause, cleared by its one caller whichever way it returns. */
+static bool g_in_menu;
+
 static bool menu_pause(const diatom_session *sn)
 {
 	g_hold_until = 0;   /* the menu takes the panel; back from it, the game shows */
@@ -1087,6 +1092,15 @@ static bool menu_pause(const diatom_session *sn)
 
 	/* Symmetrical with RUNNING: the launcher may draw from here. */
 	diatom_proto_send("PAUSED");
+
+	/* ChaOS: no game plays while its menu is up, so the sound device is as
+	 * between games (diatom_port_audio_idle): on the Brick Pro the codec is
+	 * let go, else its amplifier carried the board's noise into the menu
+	 * (2026-12-11). After PAUSED, so the launcher draws meanwhile. The
+	 * game opens it again as it resumes (the caller). Every other port, and
+	 * a headset, keep their device as before. */
+	diatom_port_audio_idle();
+	g_in_menu = true;
 
 	/* NOT for(;;). A paused Diatom blocks here on a socket with no timeout,
 	 * and this loop used to ignore g_terminate entirely - so SIGTERM set the
@@ -1572,10 +1586,11 @@ static bool state_plane_msg(const diatom_msg *m)
 		 * with no game in flight: PREMAP can come during one (a game resumed
 		 * at power-on starts before the launcher draws), and the Brick Pro's
 		 * port would let that game's sound go; there it opens the device if
-		 * the game's own open failed, as PREMAP always did. */
+		 * the game's own open failed, as PREMAP always did - but not while
+		 * that game is paused in its menu, where the device is let go. */
 		premap_go();
-		if (g_phase == PHASE_IDLE) diatom_port_audio_idle();
-		else                       diatom_port_audio_start();
+		if (g_phase == PHASE_IDLE || g_in_menu) diatom_port_audio_idle();
+		else                                    diatom_port_audio_start();
 		return true;
 	case DIATOM_MSG_SPEED:    speed_emit();      return true;
 	case DIATOM_MSG_DISPLAY:
@@ -2369,6 +2384,7 @@ static int run_session_inner(const diatom_session *sn)
 				 * game takes the top one back on its next turn. */
 				diatom_port_fast_clock(false);
 				resumed = menu_pause(sn);
+				g_in_menu = false;
 
 				/* The summary line divides frames by wall clock, and an open
 				 * menu produces no frames, so without this a long menu reads
@@ -2385,6 +2401,11 @@ static int run_session_inner(const diatom_session *sn)
 					 * loop believes it is thousands of frames late and spends the
 					 * next second catching up. */
 					next_us = (double)diatom_port_now_us();
+
+					/* ChaOS: the device back, as a game starting opens it:
+					 * let go in the menu on the Brick Pro (menu_pause). Not
+					 * fatal: the write path drops without one. */
+					diatom_port_audio_start();
 
 					/* And the device played the sound buffer out meanwhile, so
 					 * it is filled back to target before the first frame. */
