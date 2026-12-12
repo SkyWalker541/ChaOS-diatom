@@ -1,7 +1,7 @@
 # ChaOS-diatom: how work is done here
 
-ChaOS is a launcher and system for the TrimUI Brick (and, in testing, the Brick
-Pro), built on TortOS. It is three repositories and the things they publish:
+ChaOS is a launcher and system for the TrimUI Brick, Brick Hammer and Brick
+Pro, built on TortOS. It is three repositories and the things they publish:
 
 - **chaos**: the launcher, the card image and its release, the
   website (`web/`, deployed by `pages.yml`), the GitHub page (`README.md`) and
