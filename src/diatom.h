@@ -41,6 +41,11 @@ typedef struct {
 	 * again. See diatom_env_pixfmt_settle. */
 	diatom_pixfmt pixfmt;
 	bool          pixfmt_known;
+	/* ChaOS: THIS core's disc tray, kept for the same reason: PCSX ReARMed
+	 * hands it over in retro_init, which a resident core runs once a boot
+	 * (env.c, "discs"; test/discs.py) */
+	struct retro_disk_control_ext_callback disk;
+	bool          disk_set;
 
 	void   (*set_environment)(retro_environment_t);
 	void   (*set_video_refresh)(retro_video_refresh_t);

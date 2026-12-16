@@ -117,7 +117,7 @@ ifeq ($(PORT),pixel2)
   LDFLAGS += $(shell $(PKG_CONFIG) --libs $(PIXEL2_PKGS)) -lm -ldl -lpthread
 endif
 
-.PHONY: all clean check check-seam check-analog-press check-audio-idle check-audioidle check-padreset check-proto check-port check-cheats \
+.PHONY: all clean check check-seam check-analog-press check-audio-idle check-audioidle check-padreset check-discs check-proto check-port check-cheats \
         check-cheevos check-asan stub run-stub
 
 all: $(BIN)
@@ -158,7 +158,7 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-ptdrift check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset
+check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-ptdrift check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs
 
 # The checks that run without SDL, built with AddressSanitizer and
 # UndefinedBehaviorSanitizer into build/asan, so an overrun, a use after free
@@ -326,6 +326,11 @@ check-corelog:
 check-padreset: $(STUB)
 	$(FRESH_IF_BUILT)
 	@python3 test/padreset.py
+
+# ChaOS: a core's disc tray lasts across its games (test/discs.py)
+check-discs: $(STUB)
+	$(FRESH_IF_BUILT)
+	@python3 test/discs.py
 
 # ChaOS: a PlayStation game's black boot frames keep the launcher's
 # "Loading..." up (test/holddark.py)

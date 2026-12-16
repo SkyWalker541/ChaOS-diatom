@@ -195,6 +195,18 @@ static void core_log(enum retro_log_level level, const char *fmt, ...)
  * asks for it with DISC and changes it with SETDISC. */
 static struct retro_disk_control_ext_callback g_disk;
 static bool g_disk_set;
+static diatom_core *g_disk_core;     /* the bound core, which keeps its own */
+
+/* A tray handed over is kept on the core as well as here: a core that hands
+ * it over in retro_init (PCSX ReARMed) never does again while Diatom runs,
+ * and wiping it at the next game hid the Disc row from the second game after
+ * a boot on (a player, 2026-12-16). */
+static void disk_keep(void)
+{
+	if (!g_disk_core) return;
+	g_disk_core->disk = g_disk;
+	g_disk_core->disk_set = g_disk_set;
+}
 static long long g_disc_closed_ms;   /* when a disc last went in, for settle */
 
 static long long now_ms(void)
@@ -537,6 +549,7 @@ static bool env_cb(unsigned cmd, void *data)
 		memset(&g_disk, 0, sizeof g_disk);
 		if (data) g_disk = *(const struct retro_disk_control_ext_callback *)data;
 		g_disk_set = data != NULL;
+		disk_keep();
 		return true;
 	case MASK(RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE): {
 		/* The first form: the same tray without labels */
@@ -552,6 +565,7 @@ static bool env_cb(unsigned cmd, void *data)
 			g_disk.add_image_index = d->add_image_index;
 		}
 		g_disk_set = d != NULL;
+		disk_keep();
 		return true;
 	}
 	case MASK(RETRO_ENVIRONMENT_GET_LOG_INTERFACE):
@@ -999,9 +1013,12 @@ void diatom_env_bind(diatom_core *c, diatom_policy *p, diatom_port_caps *caps)
 	/* The last core's, and never this one's: a core that wants it hands it
 	 * over again as it loads the game (mGBA does, in retro_load_game). */
 	g_frame_status = NULL;
-	/* And the last core's disc tray (ChaOS) */
-	memset(&g_disk, 0, sizeof g_disk);
-	g_disk_set = false;
+	/* And the last core's disc tray (ChaOS): this core's own instead, none
+	 * for a core that has never handed one over. Not wiped: a core may have
+	 * handed it over in retro_init, which it won't run again (test/discs.py) */
+	g_disk_core = c;
+	g_disk = c->disk;
+	g_disk_set = c->disk_set;
 	/* ChaOS: and the last game's DualShock and ANALOG press, and the last
 	 * core's DualShock id: a core that declares no controllers never calls
 	 * note_controllers, and a game on it after a PlayStation game on the
