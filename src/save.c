@@ -90,7 +90,8 @@ static void logf_(diatom_log_level lvl, const char *fmt, ...)
 
 /* write, fsync, rename. The rename is what makes it atomic: a power cut can
  * lose the new save but can never corrupt the old one. fsync measured free on
- * this filesystem, so there is no argument for skipping it. */
+ * this filesystem, so there is no argument for skipping it. A write the card
+ * would not commit stops there, and the old save stays as it was. */
 static bool write_atomic(const char *path, const void *data, size_t n)
 {
 	char tmp[1088];
@@ -108,7 +109,12 @@ static bool write_atomic(const char *path, const void *data, size_t n)
 		unlink(tmp);
 		return false;
 	}
-	fsync(fd);
+	if (fsync(fd) != 0) {
+		logf_(DIATOM_LOG_ERROR, "save: fsync %s: %s", tmp, strerror(errno));
+		close(fd);
+		unlink(tmp);
+		return false;
+	}
 	close(fd);
 	if (rename(tmp, path) != 0) {
 		logf_(DIATOM_LOG_ERROR, "save: rename %s: %s", path, strerror(errno));

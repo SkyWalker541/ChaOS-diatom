@@ -158,7 +158,7 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-ptdrift check-ptpre check-ptneon check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs
+check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-savefail check-ptdrift check-ptpre check-ptneon check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs
 
 # The checks that run without SDL, built with AddressSanitizer and
 # UndefinedBehaviorSanitizer into build/asan, so an overrun, a use after free
@@ -388,6 +388,19 @@ $(PORT_TEST): test/port_test.c port/desktop.c port/shade.c shaders/pt/pt_shader.
 	      -Iinclude -Isrc -Iport -Ishaders/pt -Ishaders/crt -Ishaders/lcd -Ishaders/scan -Ishaders -o $@ test/port_test.c port/desktop.c \
 	      port/shade.c shaders/pt/pt_shader.c shaders/cpu_shader.c shaders/crt/crts.c \
 	      shaders/lcd/lcd3x.c shaders/scan/scanlines.c $(SDL_CFLAGS) $(SDL_LIBS) -lm
+
+# ChaOS: upstream's check-save, under another name (check-save here is
+# ChaOS's own): the save writer against a card that fails, save.c built into
+# the test with fsync swapped for one that fails on request
+SAVEFAIL_TEST := $(BUILD)/savefail-test
+
+check-savefail: $(SAVEFAIL_TEST)
+	@./$(SAVEFAIL_TEST)
+
+$(SAVEFAIL_TEST): test/savefail_test.c src/save.c
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 \
+	      -Iinclude -Isrc -I$(RC_DIR)/include -o $@ test/savefail_test.c -lpthread
 
 check-seam:
 	@if grep -nE '^[[:space:]]*#[[:space:]]*include.*libretro\.h' \
