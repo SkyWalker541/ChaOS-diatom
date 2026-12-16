@@ -95,7 +95,38 @@ void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_cb = cb
 void retro_set_input_poll(retro_input_poll_t cb)       { poll_cb = cb; }
 void retro_set_input_state(retro_input_state_t cb)     { input_cb = cb; }
 
-void retro_init(void) { frame = 0; }
+/* STUBCORE_DISCS=FILE: while FILE exists at retro_init, a tray of two discs,
+ * handed over in retro_init only, as PCSX ReARMed does (test/discs.py).
+ * Diatom calls retro_init once per core per boot (its resident cores), so a
+ * tray forgotten between games never comes back. */
+static unsigned disc_index;
+static bool     disc_open;
+static bool disc_set_eject(bool e) { disc_open = e; return true; }
+static bool disc_get_eject(void) { return disc_open; }
+static unsigned disc_get_index(void) { return disc_index; }
+static bool disc_set_index(unsigned i) { if (!disc_open || i >= 2) return false; disc_index = i; return true; }
+static unsigned disc_num(void) { return 2; }
+static bool disc_replace(unsigned i, const struct retro_game_info *g) { (void)i; (void)g; return false; }
+static bool disc_add(void) { return false; }
+static bool disc_initial(unsigned i, const char *path) { (void)path; disc_index = i; return true; }
+static bool disc_path(unsigned i, char *s, size_t n) { (void)i; (void)s; (void)n; return false; }
+static bool disc_label(unsigned i, char *s, size_t n) { snprintf(s, n, "Stub (Disc %u)", i + 1); return true; }
+
+void retro_init(void)
+{
+	frame = 0;
+	if (getenv("STUBCORE_DISCS") && access(getenv("STUBCORE_DISCS"), F_OK) == 0) {
+		static struct retro_disk_control_ext_callback d = {
+			disc_set_eject, disc_get_eject, disc_get_index, disc_set_index,
+			disc_num, disc_replace, disc_add, disc_initial, disc_path, disc_label,
+		};
+		unsigned v = 0;
+
+		disc_index = 0;
+		if (env(RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION, &v) && v >= 1)
+			env(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE, &d);
+	}
+}
 void retro_deinit(void) { }
 unsigned retro_api_version(void) { return RETRO_API_VERSION; }
 
