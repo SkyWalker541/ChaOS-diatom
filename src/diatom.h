@@ -80,6 +80,12 @@ bool diatom_zip_load(const char *path, void **out, size_t *out_len,
  * ("its zip is damaged"), or "" */
 extern char diatom_zip_why[96];
 
+/* How many cores one Diatom can hold: the resident registry in core.c, and a
+ * table of options for each in options.c. One number for both, because apart
+ * they drifted - 30 cores and 8 tables, and the ninth core's options were
+ * dropped. Why 30 is at the registry. */
+#define DIATOM_MAX_CORES 30
+
 /* core.c */
 bool diatom_core_open(diatom_core *c, const char *path);
 bool diatom_core_start(diatom_core *c, const char *rom_path);

@@ -158,7 +158,7 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-savefail check-ptdrift check-ptpre check-ptneon check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs
+check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-savefail check-options check-ptdrift check-ptpre check-ptneon check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs
 
 # The checks that run without SDL, built with AddressSanitizer and
 # UndefinedBehaviorSanitizer into build/asan, so an overrun, a use after free
@@ -401,6 +401,18 @@ $(SAVEFAIL_TEST): test/savefail_test.c src/save.c
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 \
 	      -Iinclude -Isrc -I$(RC_DIR)/include -o $@ test/savefail_test.c -lpthread
+
+# One table of options for every core the registry can hold: the two were
+# sized apart and drifted, and the ninth core lost its options.
+OPTIONS_TEST := $(BUILD)/options-test
+
+check-options: $(OPTIONS_TEST)
+	@./$(OPTIONS_TEST)
+
+$(OPTIONS_TEST): test/options_test.c src/options.c src/diatom.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 \
+	      -Iinclude -Isrc -I$(RC_DIR)/include -o $@ test/options_test.c src/options.c
 
 check-seam:
 	@if grep -nE '^[[:space:]]*#[[:space:]]*include.*libretro\.h' \
