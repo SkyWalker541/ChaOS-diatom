@@ -158,7 +158,7 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-savefail check-options check-ptdrift check-ptpre check-ptneon check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs
+check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-savefail check-core check-options check-ptdrift check-ptpre check-ptneon check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs
 
 # The checks that run without SDL, built with AddressSanitizer and
 # UndefinedBehaviorSanitizer into build/asan, so an overrun, a use after free
@@ -408,6 +408,18 @@ OPTIONS_TEST := $(BUILD)/options-test
 
 check-options: $(OPTIONS_TEST)
 	@./$(OPTIONS_TEST)
+
+# A zipped game staged for a core that wants a path: named after the zip, one
+# at a time, gone when the game stops, and a save under the old name kept.
+CORE_TEST := $(BUILD)/core-test
+
+check-core: $(CORE_TEST)
+	@./$(CORE_TEST)
+
+$(CORE_TEST): test/core_test.c src/core.c src/diatom.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 \
+	      -Iinclude -Isrc -I$(RC_DIR)/include -o $@ test/core_test.c -lpthread -ldl
 
 $(OPTIONS_TEST): test/options_test.c src/options.c src/diatom.h
 	@mkdir -p $(BUILD)
