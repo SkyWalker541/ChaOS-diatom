@@ -14,6 +14,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "cheevos.h"
 #include "diatom.h"
@@ -223,6 +225,69 @@ static bool read_file(const char *path, void **out, size_t *len)
 /* ChaOS: why diatom_core_start last failed, for the launcher's message, or
  * NULL for "the core refused it" */
 const char *diatom_core_why;
+/* Where a zipped game is unpacked for a core that wants a path. It is tmpfs
+ * on the devices, so a game left here is memory nothing gets back until the
+ * next start: one game at a time, cleared before the next goes in and again
+ * when the game stops. */
+#ifndef DIATOM_STAGE_DIR
+#define DIATOM_STAGE_DIR "/tmp/diatom-stage"
+#endif
+
+static void stage_clear(void)
+{
+	DIR *d = opendir(DIATOM_STAGE_DIR);
+	struct dirent *e;
+	char path[1024];
+
+	if (!d) return;
+	while ((e = readdir(d))) {
+		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+		snprintf(path, sizeof path, "%s/%s", DIATOM_STAGE_DIR, e->d_name);
+		unlink(path);
+	}
+	closedir(d);
+}
+
+/* Saves a core wrote for itself used to be named after the staged file, which
+ * was /tmp/diatom-<the file inside the zip>: "diatom-Game (JUE).flash" for
+ * "Game (World).zip". The staged file carries the zip's name now, so the core
+ * would look for "Game (World).flash" and find nothing. Hand it the old one,
+ * unless a save by the new name is already there. */
+static void adopt_old_saves(const char *save_dir, const char *inner_stem,
+                            const char *game_stem)
+{
+	char prefix[600], from[1400], to[1400];
+	struct dirent *e;
+	size_t n;
+	DIR *d;
+
+	if (!save_dir || !(d = opendir(save_dir))) return;
+	n = (size_t)snprintf(prefix, sizeof prefix, "diatom-%s.", inner_stem);
+	while (n < sizeof prefix && (e = readdir(d))) {
+		const char *ext = e->d_name + n;
+
+		if (strncmp(e->d_name, prefix, n) != 0 || !*ext || strchr(ext, '.'))
+			continue;
+		snprintf(from, sizeof from, "%s/%s", save_dir, e->d_name);
+		snprintf(to, sizeof to, "%s/%s.%s", save_dir, game_stem, ext);
+		if (access(to, F_OK) == 0) continue;
+		if (rename(from, to) == 0)
+			fprintf(stderr, "diatom: save %s is now %s.%s\n",
+			        e->d_name, game_stem, ext);
+	}
+	closedir(d);
+}
+
+/* The name without its folder or its extension */
+static void stem_of(const char *path, char *out, size_t n)
+{
+	const char *base = strrchr(path, '/');
+	const char *dot;
+
+	base = base ? base + 1 : path;
+	dot  = strrchr(base, '.');
+	snprintf(out, n, "%.*s", dot ? (int)(dot - base) : (int)strlen(base), base);
+}
 
 bool diatom_core_start(diatom_core *c, const char *rom_path)
 {
@@ -285,16 +350,29 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
 		fprintf(stderr, "diatom: zip: %s -> %s (%zu bytes)\n",
 		        rom_path, inner, len);
 		if (si.need_fullpath) {
-			static char tmp[600];
-			FILE *tf;
+			static char tmp[1400];
+			char game_stem[512], inner_stem[512];
 			const char *base = strrchr(inner, '/');
+			const char *ext;
+			FILE *tf;
 
-			snprintf(tmp, sizeof tmp, "/tmp/diatom-%s",
-			         base ? base + 1 : inner);
+			/* Named after the zip, as the battery save and the states are: a
+			 * core that writes a save of its own names it after this file. */
+			base = base ? base + 1 : inner;
+			ext  = strrchr(base, '.');
+			stem_of(rom_path, game_stem, sizeof game_stem);
+			stem_of(base, inner_stem, sizeof inner_stem);
+			adopt_old_saves(diatom_env_save_dir(), inner_stem, game_stem);
+
+			mkdir(DIATOM_STAGE_DIR, 0755);
+			stage_clear();
+			snprintf(tmp, sizeof tmp, "%s/%s%s", DIATOM_STAGE_DIR,
+			         game_stem, ext ? ext : "");
 			tf = fopen(tmp, "wb");
 			if (!tf || fwrite(data, 1, len, tf) != len) {
 				if (tf) fclose(tf);
 				free(data);
+				stage_clear();
 				fprintf(stderr, "diatom: cannot stage %s\n", tmp);
 				return false;
 			}
@@ -324,6 +402,7 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
 	free(data);
 
 	if (!ok) {
+		stage_clear();
 		fprintf(stderr, "diatom: core refused %s\n", rom_path);
 		return false;
 	}
@@ -348,4 +427,5 @@ void diatom_core_stop(diatom_core *c)
 		c->unload_game();
 		c->game_loaded = false;
 	}
+	stage_clear();
 }

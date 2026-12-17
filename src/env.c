@@ -1006,6 +1006,12 @@ void diatom_env_pixfmt_settle(diatom_core *c)
 	}
 }
 
+/* Where saves go, for the one place outside this file that has to look there */
+const char *diatom_env_save_dir(void)
+{
+	return g_policy ? g_policy->save_dir : NULL;
+}
+
 void diatom_env_bind(diatom_core *c, diatom_policy *p, diatom_port_caps *caps)
 {
 	g_policy = p;

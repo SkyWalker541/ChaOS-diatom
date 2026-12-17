@@ -104,6 +104,7 @@ int          diatom_core_premap(const char *dir);
 
 /* env.c */
 void diatom_env_bind(diatom_core *c, diatom_policy *p, diatom_port_caps *caps);
+const char *diatom_env_save_dir(void);
 
 /* Bracket a game load so a core that declares its pixel format once, at
  * retro_init, still gets its frames read correctly on every later load.
