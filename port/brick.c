@@ -123,7 +123,7 @@ static size_t         g_bz_frame_cap;
 
 static SDL_AudioDeviceID g_audio;
 /* ChaOS: the default device let go while no game plays (port_audio_idle.h):
- * on the Brick Pro, found at init. g_audio_idle: no game plays now. */
+ * found at init (aidle_releases). g_audio_idle: no game plays now. */
 static bool              g_audio_releases;
 static bool              g_audio_idle = true;
 static int               g_pad_fd = -1;  /* "Brick Gamepad": every button */
@@ -1256,9 +1256,10 @@ bool diatom_port_init(diatom_port_caps *out)
 
 	/* No audio here: it opens once the launcher has drawn, or at the first
 	 * game; see diatom_port_audio_start. */
-	/* ChaOS: the Brick Pro's codec is let go while no game plays
-	 * (port_audio_idle.h). Its model, as its device tree names it
-	 * (ChaOS's brickpro.dtb, which boot.scr loads on a Pro). */
+	/* ChaOS: the codec is let go while no game plays (port_audio_idle.h,
+	 * aidle_releases: every device since 2026-12-18; the Brick Pro's
+	 * squelch first, then the plain Brick's battery). The model, as the
+	 * device tree names it, is what the rule is asked with. */
 	{
 		char model[64] = "";
 		FILE *mf = fopen("/proc/device-tree/model", "r");
@@ -1269,9 +1270,9 @@ bool diatom_port_init(diatom_port_caps *out)
 			model[got] = '\0';
 			fclose(mf);
 		}
-		g_audio_releases = strstr(model, "Brick Pro") != NULL;
+		g_audio_releases = aidle_releases(model);
 		if (g_audio_releases)
-			diatom_port_log(DIATOM_LOG_INFO, "brick: the sound device is let go between games (Brick Pro)");
+			diatom_port_log(DIATOM_LOG_INFO, "brick: the sound device is let go between games");
 	}
 
 	input_open();

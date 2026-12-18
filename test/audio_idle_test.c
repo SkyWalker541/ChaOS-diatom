@@ -18,6 +18,13 @@ static int fails;
 
 int main(void)
 {
+	/* Which devices let go (2026-12-18): every one. Until then only the Pro
+	 * did, and the plain Brick kept the codec powered on SDL's silence from
+	 * the shelves' first frame to power-off, a drain on its battery. */
+	CHECK(aidle_releases("TrimUI Brick"), "the plain Brick lets go");
+	CHECK(aidle_releases("TrimUI Brick Pro"), "the Brick Pro lets go");
+	CHECK(aidle_releases(""), "no model read: lets go");
+
 	/* The Brick Pro: lets the default go */
 	CHECK(aidle_on_idle(true, true, "") == AIDLE_CLOSE,
 	      "Pro, the codec open after a game: let go");

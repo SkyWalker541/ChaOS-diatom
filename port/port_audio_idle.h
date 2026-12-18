@@ -21,11 +21,27 @@
  * menu_pause). A named sink, a Bluetooth
  * headset, stays open as before: closing one can hang on a stalled sink
  * (port/brick.c, at g_audio_dev), and a headset gains nothing from it. A
- * device that doesn't release keeps its device ready, as it always has. */
+ * device that doesn't release keeps its device ready, as it always has.
+ *
+ * Every device releases (2026-12-18, the maintainer: battery drain). Until
+ * then only the Pro did, and a plain Brick played SDL's silence from the
+ * launcher's first frame to power-off: the codec's output stages and the
+ * speaker's amplifier powered, and SDL's audio thread waking every period,
+ * on the shelves, in Muse and with the screen locked. */
 #ifndef PORT_AUDIO_IDLE_H
 #define PORT_AUDIO_IDLE_H
 
 #include <stdbool.h>
+
+/* Whether this device lets the default device go while no game plays, from
+ * its device tree's model ("" when there is none). Every one does: the
+ * model is kept as the argument so a device that must not can be named
+ * here, and the check asks with the Brick's, the Pro's and none. */
+static inline bool aidle_releases(const char *model)
+{
+	(void)model;
+	return true;
+}
 
 typedef enum {
 	AIDLE_KEEP,   /* leave the device as it is */
