@@ -1094,8 +1094,8 @@ static bool menu_pause(const diatom_session *sn)
 	diatom_proto_send("PAUSED");
 
 	/* ChaOS: no game plays while its menu is up, so the sound device is as
-	 * between games (diatom_port_audio_idle): on the Brick Pro the codec is
-	 * let go, else its amplifier carried the board's noise into the menu
+	 * between games (diatom_port_audio_idle): the codec is (every device
+	 * since 0.9.31) let go, else the Pro's amplifier carried the board's noise into the menu
 	 * (2026-12-11). After PAUSED, so the launcher draws meanwhile. The
 	 * game opens it again as it resumes (the caller). Every other port, and
 	 * a headset, keep their device as before. */
@@ -1584,7 +1584,7 @@ static bool state_plane_msg(const diatom_msg *m)
 		 * device as the port keeps it while no game plays, ready or let go
 		 * (diatom_port_audio_idle); every session opens it itself. Only
 		 * with no game in flight: PREMAP can come during one (a game resumed
-		 * at power-on starts before the launcher draws), and the Brick Pro's
+		 * at power-on starts before the launcher draws), and a releasing
 		 * port would let that game's sound go; there it opens the device if
 		 * the game's own open failed, as PREMAP always did - but not while
 		 * that game is paused in its menu, where the device is let go. */
@@ -2420,7 +2420,7 @@ static int run_session_inner(const diatom_session *sn)
 					next_us = (double)diatom_port_now_us();
 
 					/* ChaOS: the device back, as a game starting opens it:
-					 * let go in the menu on the Brick Pro (menu_pause). Not
+					 * let go in the menu (menu_pause; every device since 0.9.31). Not
 					 * fatal: the write path drops without one. */
 					diatom_port_audio_start();
 					audio_pending = false;
