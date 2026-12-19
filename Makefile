@@ -224,7 +224,6 @@ check-zip:
 	$(CC) -std=gnu11 -Wall -Wextra -O2 -Iinclude -Isrc -o $(BUILD)/zip_test test/zip_test.c src/zip.c lib/7z/chaos_7z.c lib/zstd/zstddeclib.c -lz -w
 	@$(BUILD)/zip_test
 
-# ChaOS: PT's drifting light, swapped in whole every 4 frames
 # ChaOS: PT at Aspect and Stretch, Integer's picture scaled (cpu_shader.c)
 CS_SRC := shaders/cpu_shader.c shaders/pt/pt_shader.c $(wildcard shaders/crt/*.c shaders/lcd/*.c shaders/scan/*.c)
 check-ptpre:
@@ -234,6 +233,7 @@ check-ptpre:
 	$(CC) -std=gnu11 -O1 -g -fsanitize=thread -Ishaders -Ishaders/pt -Ishaders/crt -Ishaders/lcd -Ishaders/scan -o $(BUILD)/pt_pre_tsan test/pt_pre_test.c $(CS_SRC) -lm -lpthread
 	@$(BUILD)/pt_pre_tsan > /dev/null && echo "ok: no race between the bands"
 
+# ChaOS: PT's drifting light, swapped in whole every 4 frames
 check-ptdrift:
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -Wall -Wextra -O3 -fno-trapping-math -fno-math-errno -ffp-contract=off -Ishaders/pt -o $(BUILD)/pt_drift_test test/pt_drift_test.c shaders/pt/pt_shader.c -lm

@@ -133,6 +133,67 @@ int main(void)
 	one(240, 160, 1024, 683, all, 10, "GBA at Aspect, grid, glare, shadow");
 	one(160, 144, 1024, 768, dotall, 6, "GB at Stretch, dot, glare, shadow");
 	one(240, 160, 1024, 768, grid, 2, "GBA at Stretch, grid");
+	/* drawn in bands from many threads, each frame on a fresh context
+	 * beside one drawn whole, the light drifting and the sheen rippling,
+	 * so the per-row tables the bands share are built during the banded
+	 * draw itself (the separate review: the first check drew whole first,
+	 * so every row was built already) */
+	{
+		static const char *drift[] = { "PT_PIXEL_EFFECT", "2", "PT_GLARE_AND_SHEEN", "1", "PT_LIGHT_DRIFT_SPEED", "4",
+		                               "PT_SHEEN_RIPPLE", "1", "PT_SHADOW_DISTANCE", "2" };
+		static const int sizes[][4] = { { 160, 144, 853, 768 }, { 240, 160, 1024, 768 }, { 240, 160, 1024, 683 },
+		                                { 160, 144, 1024, 768 }, { 161, 145, 319, 300 } };
+		unsigned seed = 12345;
+		int k, f, t, nt, bad = 0;
+
+		for (k = 0; k < 5; k++) {
+			int w = sizes[k][0], h = sizes[k][1], ow = sizes[k][2], oh = sizes[k][3];
+			cs_ctx *one = cs_create(CS_PT), *many = cs_create(CS_PT);
+			uint32_t *src = malloc(sizeof *src * (size_t)w * h);
+			uint32_t *a = malloc(sizeof *a * (size_t)ow * oh), *b = malloc(sizeof *b * (size_t)ow * oh);
+			cs_band *b1 = cs_band_create(), *bs[16];
+			pthread_t th[16];
+			job jb[16];
+
+			setp(one, drift, 10);
+			setp(many, drift, 10);
+			for (t = 0; t < 16; t++) bs[t] = cs_band_create();
+			for (f = 0; f < 6; f++) {
+				int cut[17];
+
+				frame(src, w, h, (unsigned)f * 31u + 1u);
+				cs_begin_frame_size(one, src, w, h, (size_t)w, ow, oh, (unsigned)f);
+				cs_render_rows(one, b1, 0, oh, a, (size_t)ow, &FMT);
+				cs_begin_frame_size(many, src, w, h, (size_t)w, ow, oh, (unsigned)f);
+				seed = seed * 1103515245u + 12345u;
+				nt = 2 + (int)((seed >> 16) % 15u);
+				/* random cuts, some bands empty */
+				cut[0] = 0;
+				cut[nt] = oh;
+				for (t = 1; t < nt; t++) {
+					seed = seed * 1103515245u + 12345u;
+					cut[t] = (int)((seed >> 8) % (unsigned)(oh + 1));
+				}
+				for (t = 1; t < nt; t++) {        /* sorted */
+					int u, v = cut[t];
+					for (u = t; u > 1 && cut[u - 1] > v; u--) cut[u] = cut[u - 1];
+					cut[u] = v;
+				}
+				for (t = 0; t < nt; t++) {
+					jb[t] = (job){ many, bs[t], cut[t], cut[t + 1], b, ow };
+					pthread_create(&th[t], NULL, run, &jb[t]);
+				}
+				for (t = 0; t < nt; t++) pthread_join(th[t], NULL);
+				if (memcmp(a, b, sizeof *a * (size_t)ow * oh)) bad++;
+			}
+			CK(!bad, "%dx%d to %dx%d: drifting light, %d of 6 frames differ banded", w, h, ow, oh, bad);
+			for (t = 0; t < 16; t++) cs_band_destroy(bs[t]);
+			cs_band_destroy(b1);
+			cs_destroy(one); cs_destroy(many);
+			free(src); free(a); free(b);
+		}
+		printf("  ok?  drifting light, ripple, random bands from up to 16 threads, fresh contexts\n");
+	}
 	/* a whole-number scale: as before, straight */
 	{
 		cs_ctx *c = cs_create(CS_PT);

@@ -5,6 +5,7 @@
 #include "scanlines.h"
 
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -15,10 +16,10 @@
  * are Integer's, the same width everywhere, only softened a little by the
  * last step; drawn straight at a scale like 5.33 they came out uneven, a
  * game pixel 5 screen pixels wide beside one 6 wide. Each band draws the
- * rows of the Integer picture it needs into its own scratch rows (a row or
- * two either side shared with the next band, drawn twice rather than ever
- * written by two threads), then scales them into its own rows of the
- * screen. The tables are made once a size. */
+ * rows of the Integer picture it needs into its own scratch rows, a chunk
+ * at a time (a row or two either side shared with the next band, drawn by
+ * each under one lock, one after the other), then scales them into its
+ * own rows of the screen. The tables are made once a size. */
 typedef struct { int i; unsigned f; } cs_tap;   /* first source sample, and the next's weight, 0..256 */
 
 struct cs_ctx {
@@ -85,8 +86,9 @@ static int cs_pt_pre(cs_ctx *c, const uint32_t *src, int w, int h, size_t pitch,
 }
 
 /* rows y0..y1 of the screen, scaled from PT's Integer picture */
-static int cs_pt_scaled_rows(const cs_ctx *c, cs_band *b, int y0, int y1,
-                             uint32_t *rows, size_t pitch, const pt_format *fmt)
+static int cs_pt_scaled_chunk(const cs_ctx *c, cs_band *b, int y0, int y1,
+                              uint32_t *rows, size_t pitch, const pt_format *fmt,
+                              bool head, bool tail)
 {
 	static const pt_format mid = { 16, 8, 0, 0 };
 	int r0, r1, n, x, y;
@@ -109,21 +111,27 @@ static int cs_pt_scaled_rows(const cs_ctx *c, cs_band *b, int y0, int y1,
 	}
 	/* A band's first and last two Integer rows may be the next band's too:
 	 * drawn under one lock, so no row's tables (the glare's, built per row
-	 * as the light moves) are ever written by two threads at once; the
-	 * rows between are this band's alone */
+	 * as the light moves) are written by two threads at the same time;
+	 * the rows between, and those a chunk shares with the next chunk of
+	 * the same band, are this thread's alone */
 	{
 		static pthread_mutex_t edge = PTHREAD_MUTEX_INITIALIZER;
-		int a0 = r0 + 2 < r1 ? r0 + 2 : r1, a1 = r1 - 2 > a0 ? r1 - 2 : a0;
+		int a0 = !head ? r0 : r0 + 2 < r1 ? r0 + 2 : r1;
+		int a1 = !tail ? r1 : r1 - 2 > a0 ? r1 - 2 : a0;
 		const size_t pw = (size_t)c->pw;
 		int bad = 0;
 
-		pthread_mutex_lock(&edge);
-		bad |= pt_render_rows(c->pt, b->pt, r0, a0, b->scratch, pw, &mid);
-		pthread_mutex_unlock(&edge);
+		if (a0 > r0) {
+			pthread_mutex_lock(&edge);
+			bad |= pt_render_rows(c->pt, b->pt, r0, a0, b->scratch, pw, &mid);
+			pthread_mutex_unlock(&edge);
+		}
 		if (a1 > a0) bad |= pt_render_rows(c->pt, b->pt, a0, a1, b->scratch + (size_t)(a0 - r0) * pw, pw, &mid);
-		pthread_mutex_lock(&edge);
-		if (r1 > a1) bad |= pt_render_rows(c->pt, b->pt, a1, r1, b->scratch + (size_t)(a1 - r0) * pw, pw, &mid);
-		pthread_mutex_unlock(&edge);
+		if (r1 > a1) {
+			pthread_mutex_lock(&edge);
+			bad |= pt_render_rows(c->pt, b->pt, a1, r1, b->scratch + (size_t)(a1 - r0) * pw, pw, &mid);
+			pthread_mutex_unlock(&edge);
+		}
 		if (bad) return -1;
 	}
 	/* the two Integer rows blended once a row, then across: red and blue
@@ -164,6 +172,29 @@ static int cs_pt_scaled_rows(const cs_ctx *c, cs_band *b, int y0, int y1,
 			             : (((v >> 16) & 255u) << fmt->r_shift | ((v >> 8) & 255u) << fmt->g_shift |
 			                (v & 255u) << fmt->b_shift | fmt->opaque);
 		}
+	}
+	return 0;
+}
+
+/* rows y0..y1 of the screen, scaled from PT's Integer picture, CS_CHUNK
+ * screen rows at a time: the Integer rows a chunk needs stay in the cache
+ * (about 120 KB for a GBA at Stretch) rather than a band's whole share,
+ * 0.8 MB, going out to memory and back (the separate review). A chunk
+ * draws the Integer row or two it shares with the next once more, on the
+ * same thread: about 6% more of PT's drawing. */
+#define CS_CHUNK 32
+static int cs_pt_scaled_rows(const cs_ctx *c, cs_band *b, int y0, int y1,
+                             uint32_t *rows, size_t pitch, const pt_format *fmt)
+{
+	int y;
+
+	if (y0 < 0) y0 = 0;
+	if (y1 > c->oh) y1 = c->oh;
+	for (y = y0; y < y1; y += CS_CHUNK) {
+		int e = y + CS_CHUNK < y1 ? y + CS_CHUNK : y1;
+
+		if (cs_pt_scaled_chunk(c, b, y, e, rows + (size_t)(y - y0) * pitch, pitch, fmt, y == y0, e == y1))
+			return -1;
 	}
 	return 0;
 }
