@@ -122,7 +122,9 @@ int      pt_begin_frame(pt_ctx *c, const uint32_t *src, int w, int h, size_t src
                         int scale, unsigned frame);
 /* The same, drawn to any ow x oh: each screen pixel shows the game pixel
  * under its centre. Away from a whole-number scale the Pixel Effect (Grid or
- * LCD Dot), which follows the game's pixels, is left off. */
+ * LCD Dot), which follows the game's pixels, is left off. Diatom draws PT
+ * this way only below 1x: at Aspect and Stretch it draws Integer's picture
+ * and scales that (cpu_shader.c, cs_pt_pre). */
 int      pt_begin_frame_size(pt_ctx *c, const uint32_t *src, int w, int h, size_t src_pitch,
                              int ow, int oh, unsigned frame);
 int      pt_render_band(const pt_ctx *c, pt_band *b, int y0, int y1,

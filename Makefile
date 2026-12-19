@@ -158,7 +158,7 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-ptdrift check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs
+check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-ptdrift check-ptpre check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs
 
 # The checks that run without SDL, built with AddressSanitizer and
 # UndefinedBehaviorSanitizer into build/asan, so an overrun, a use after free
@@ -225,6 +225,15 @@ check-zip:
 	@$(BUILD)/zip_test
 
 # ChaOS: PT's drifting light, swapped in whole every 4 frames
+# ChaOS: PT at Aspect and Stretch, Integer's picture scaled (cpu_shader.c)
+CS_SRC := shaders/cpu_shader.c shaders/pt/pt_shader.c $(wildcard shaders/crt/*.c shaders/lcd/*.c shaders/scan/*.c)
+check-ptpre:
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -Wall -Wextra -O2 -fsanitize=address,undefined -Ishaders -Ishaders/pt -Ishaders/crt -Ishaders/lcd -Ishaders/scan -o $(BUILD)/pt_pre_test test/pt_pre_test.c $(CS_SRC) -lm -lpthread
+	@$(BUILD)/pt_pre_test
+	$(CC) -std=gnu11 -O1 -g -fsanitize=thread -Ishaders -Ishaders/pt -Ishaders/crt -Ishaders/lcd -Ishaders/scan -o $(BUILD)/pt_pre_tsan test/pt_pre_test.c $(CS_SRC) -lm -lpthread
+	@$(BUILD)/pt_pre_tsan > /dev/null && echo "ok: no race between the bands"
+
 check-ptdrift:
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -Wall -Wextra -O3 -fno-trapping-math -fno-math-errno -ffp-contract=off -Ishaders/pt -o $(BUILD)/pt_drift_test test/pt_drift_test.c shaders/pt/pt_shader.c -lm
