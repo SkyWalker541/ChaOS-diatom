@@ -177,4 +177,4 @@ run(True)
 run(False)
 if fails:
     print(f"audioidle: {len(fails)} failed"); sys.exit(1)
-print("ok: the device is let go between games on the Pro, and kept as before elsewhere")
+print("ok: the device is let go between games where the port releases (every Brick since 0.9.31), and kept where it does not")
