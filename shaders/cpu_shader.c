@@ -9,6 +9,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* ChaOS: the last step by hand for the Brick (NEON). CS_NO_NEON leaves it
+ * out, for the check that holds the two to the same bytes (check-ptneon). */
+#if defined(__aarch64__) && !defined(CS_NO_NEON)
+#define CS_NEON 1
+#include <arm_neon.h>
+#endif
+
 /* ChaOS: PT AWAY FROM A WHOLE-NUMBER SCALE (Aspect, Stretch; the maintainer,
  * 2026-12-19). PT is drawn exactly as at Integer, at the largest whole scale
  * that fits (`pre`: pw x ph), and that picture is scaled the last step to the
@@ -20,7 +27,7 @@
  * at a time (a row or two either side shared with the next band, drawn by
  * each under one lock, one after the other), then scales them into its
  * own rows of the screen. The tables are made once a size. */
-typedef struct { int i; unsigned f; } cs_tap;   /* first source sample, and the next's weight, 0..256 */
+typedef struct { int i; unsigned f; } cs_tap;   /* first source sample, and the next's weight, 0..255 of 256 */
 
 struct cs_ctx {
 	int kind;
@@ -31,7 +38,15 @@ struct cs_ctx {
 	/* PT scaled from Integer: 0 when drawn straight (a whole-number scale) */
 	int     pre, pw, ph, ow, oh, w, h;
 	cs_tap *tx, *ty;
+#ifdef CS_NEON
+	struct cs_quad *tq;      /* tx four screen pixels at a time */
+	int     nq;
+#endif
 };
+
+/* Past the end of a row of PT's Integer picture that may still be read (never
+ * used): the by-hand step reads eight samples from a quad's first */
+#define CS_PAD 8
 
 /* Each thread's own state, made for the kind it is first asked to draw */
 struct cs_band {
@@ -58,7 +73,112 @@ static void cs_taps(cs_tap *t, int n, int m)
 		if (k >= m - 1) { k = m - 1; f = 0.0f; }
 		t[i].i = k;
 		t[i].f = (unsigned)(f * 256.0f + 0.5f);
-		if (t[i].f > 256u) t[i].f = 256u;
+		/* all of the next one is that one, so a weight fits a byte */
+		if (t[i].f > 255u) { t[i].i = k + 1; t[i].f = 0u; }
+	}
+}
+
+/* THE LAST STEP. Two rows blended, n samples: (p * (256 - f) + q * f + 128)
+ * >> 8 in each channel, f 1..255. And one row stretched to ow pixels by its
+ * taps, the same sum. Each by hand where there is NEON and in C elsewhere
+ * and for what is left over, to the same bytes: the C, a pixel at a time,
+ * cost twice what drawing PT does and made PT at Aspect and Stretch dearer
+ * than lcd3x (the maintainer, 2026-12-23). */
+static void cs_blend_rows(uint32_t *restrict o, const uint32_t *restrict a,
+                          const uint32_t *restrict d, int n, unsigned f)
+{
+	const unsigned g = 256u - f;
+	int x = 0;
+
+#ifdef CS_NEON
+	{
+		const uint8x16_t vf = vdupq_n_u8((uint8_t)f), vg = vdupq_n_u8((uint8_t)g);
+
+		for (; x + 4 <= n; x += 4) {
+			uint8x16_t p = vreinterpretq_u8_u32(vld1q_u32(a + x)), q = vreinterpretq_u8_u32(vld1q_u32(d + x));
+			uint16x8_t l = vmlal_u8(vmull_u8(vget_low_u8(p), vget_low_u8(vg)), vget_low_u8(q), vget_low_u8(vf));
+			uint16x8_t h = vmlal_high_u8(vmull_high_u8(p, vg), q, vf);
+
+			vst1q_u32(o + x, vreinterpretq_u32_u8(vrshrn_high_n_u16(vrshrn_n_u16(l, 8), h, 8)));
+		}
+	}
+#endif
+	for (; x < n; x++) {
+		uint32_t p = a[x], q = d[x];
+
+		o[x] = ((((p & 0xFF00FFu) * g + (q & 0xFF00FFu) * f + 0x800080u) >> 8) & 0xFF00FFu) |
+		       ((((p & 0x00FF00u) * g + (q & 0x00FF00u) * f + 0x008000u) >> 8) & 0x00FF00u);
+	}
+}
+
+#ifdef CS_NEON
+/* Four screen pixels: the first sample they read, and the bytes of the eight
+ * from it that are each one's first and next. PT is only ever scaled up, so
+ * four pixels in a row read at most five samples. */
+struct cs_quad { uint8x16_t p, q, f; int base; };
+
+static struct cs_quad *cs_quads(const cs_tap *t, int n, int m, int *nq)
+{
+	struct cs_quad *k = NULL;
+	int i, j, b;
+
+	*nq = n / 4;
+	if (!*nq || posix_memalign((void **)&k, 16, sizeof *k * (size_t)*nq)) { *nq = 0; return NULL; }
+	for (i = 0; i < *nq; i++) {
+		uint8_t p[16], q[16], f[16];
+
+		k[i].base = t[i * 4].i;
+		for (j = 0; j < 4; j++) {
+			const cs_tap *a = &t[i * 4 + j];
+			int at = a->i - k[i].base, nx = a->i + 1 < m ? at + 1 : at;
+
+			if (nx > 7) { free(k); *nq = 0; return NULL; }   /* not scaled up: the C does it */
+			for (b = 0; b < 4; b++) {
+				p[j * 4 + b] = (uint8_t)(at * 4 + b);
+				q[j * 4 + b] = (uint8_t)(nx * 4 + b);
+				f[j * 4 + b] = (uint8_t)a->f;
+			}
+		}
+		k[i].p = vld1q_u8(p); k[i].q = vld1q_u8(q); k[i].f = vld1q_u8(f);
+	}
+	return k;
+}
+#endif
+
+static void cs_stretch_row(const cs_ctx *c, uint32_t *restrict o, const uint32_t *restrict l,
+                           const pt_format *fmt)
+{
+	const int plain = fmt->r_shift == 16 && fmt->g_shift == 8 && fmt->b_shift == 0;
+	int x = 0;
+
+#ifdef CS_NEON
+	if (plain && c->tq) {
+		const uint32x4_t opq = vdupq_n_u32(fmt->opaque);
+		int i;
+
+		for (i = 0; i < c->nq; i++, x += 4) {
+			const struct cs_quad *k = &c->tq[i];
+			const uint8x16x2_t s = vld1q_u8_x2((const uint8_t *)(l + k->base));
+			const uint8x16_t p = vqtbl2q_u8(s, k->p), q = vqtbl2q_u8(s, k->q);
+			/* p * 256 + (q - p) * f, in 16 bits: never past 255 * 256 */
+			uint16x8_t a = vshll_n_u8(vget_low_u8(p), 8), b = vshll_high_n_u8(p, 8);
+
+			a = vmlsl_u8(vmlal_u8(a, vget_low_u8(q), vget_low_u8(k->f)), vget_low_u8(p), vget_low_u8(k->f));
+			b = vmlsl_high_u8(vmlal_high_u8(b, q, k->f), p, k->f);
+			vst1q_u32(o + x, vorrq_u32(vreinterpretq_u32_u8(vrshrn_high_n_u16(vrshrn_n_u16(a, 8), b, 8)), opq));
+		}
+	}
+#endif
+	for (; x < c->ow; x++) {
+		const cs_tap *t = &c->tx[x];
+		uint32_t p = l[t->i], q = l[t->i + 1 < c->pw ? t->i + 1 : t->i], v;
+		unsigned f = t->f, g = 256u - f;
+
+		v = ((((p & 0xFF00FFu) * g + (q & 0xFF00FFu) * f + 0x800080u) >> 8) & 0xFF00FFu) |
+		    ((((p & 0x00FF00u) * g + (q & 0x00FF00u) * f + 0x008000u) >> 8) & 0x00FF00u);
+		o[x] = plain ? (v | fmt->opaque)
+		             : (((v >> 16) & 255u) << fmt->r_shift | ((v >> 8) & 255u) << fmt->g_shift |
+		                (v & 255u) << fmt->b_shift | fmt->opaque);
 	}
 }
 
@@ -76,10 +196,16 @@ static int cs_pt_pre(cs_ctx *c, const uint32_t *src, int w, int h, size_t pitch,
 		free(c->tx); free(c->ty);
 		c->tx = malloc(sizeof *c->tx * (size_t)ow);
 		c->ty = malloc(sizeof *c->ty * (size_t)oh);
+#ifdef CS_NEON
+		free(c->tq); c->tq = NULL; c->nq = 0;
+#endif
 		if (!c->tx || !c->ty) { free(c->tx); free(c->ty); c->tx = c->ty = NULL; c->pre = 0; return 0; }
 		c->pre = s; c->pw = w * s; c->ph = h * s; c->ow = ow; c->oh = oh; c->w = w; c->h = h;
 		cs_taps(c->tx, ow, c->pw);
 		cs_taps(c->ty, oh, c->ph);
+#ifdef CS_NEON
+		c->tq = cs_quads(c->tx, ow, c->pw, &c->nq);
+#endif
 	}
 	*done = 1;
 	return pt_begin_frame(c->pt, src, w, h, pitch, s, frame);
@@ -91,7 +217,7 @@ static int cs_pt_scaled_chunk(const cs_ctx *c, cs_band *b, int y0, int y1,
                               bool head, bool tail)
 {
 	static const pt_format mid = { 16, 8, 0, 0 };
-	int r0, r1, n, x, y;
+	int r0, r1, n, y;
 	size_t need;
 
 	if (y0 < 0) y0 = 0;
@@ -101,7 +227,7 @@ static int cs_pt_scaled_chunk(const cs_ctx *c, cs_band *b, int y0, int y1,
 	r1 = c->ty[y1 - 1].i + 2;
 	if (r1 > c->ph) r1 = c->ph;
 	n = r1 - r0;
-	need = (size_t)n * (size_t)c->pw;
+	need = (size_t)n * (size_t)c->pw + CS_PAD;
 	if (need > b->scratch_n) {
 		uint32_t *more = realloc(b->scratch, sizeof *more * need);
 
@@ -134,9 +260,8 @@ static int cs_pt_scaled_chunk(const cs_ctx *c, cs_band *b, int y0, int y1,
 		}
 		if (bad) return -1;
 	}
-	/* the two Integer rows blended once a row, then across: red and blue
-	 * side by side in one word, green in another, each in 8-bit steps */
-	need = (size_t)c->pw;
+	/* the two Integer rows blended once a row, then across */
+	need = (size_t)c->pw + CS_PAD;
 	if (need > b->line_n) {
 		uint32_t *more = realloc(b->line, sizeof *more * need);
 
@@ -146,32 +271,13 @@ static int cs_pt_scaled_chunk(const cs_ctx *c, cs_band *b, int y0, int y1,
 	}
 	for (y = y0; y < y1; y++) {
 		const uint32_t *a = b->scratch + (size_t)(c->ty[y].i - r0) * c->pw, *l = a;
-		unsigned fy = c->ty[y].f, gy = 256u - fy;
-		uint32_t *o = rows + (size_t)(y - y0) * pitch;
-		const int plain = fmt->r_shift == 16 && fmt->g_shift == 8 && fmt->b_shift == 0;
+		unsigned fy = c->ty[y].f;
 
 		if (fy && c->ty[y].i + 1 < r1) {
-			const uint32_t *d = a + c->pw;
-
-			for (x = 0; x < c->pw; x++) {
-				uint32_t p = a[x], q = d[x];
-
-				b->line[x] = ((((p & 0xFF00FFu) * gy + (q & 0xFF00FFu) * fy + 0x800080u) >> 8) & 0xFF00FFu) |
-				             ((((p & 0x00FF00u) * gy + (q & 0x00FF00u) * fy + 0x008000u) >> 8) & 0x00FF00u);
-			}
+			cs_blend_rows(b->line, a, a + c->pw, c->pw, fy);
 			l = b->line;
 		}
-		for (x = 0; x < c->ow; x++) {
-			const cs_tap *t = &c->tx[x];
-			uint32_t p = l[t->i], q = l[t->i + 1 < c->pw ? t->i + 1 : t->i], v;
-			unsigned fx = t->f, gx = 256u - fx;
-
-			v = ((((p & 0xFF00FFu) * gx + (q & 0xFF00FFu) * fx + 0x800080u) >> 8) & 0xFF00FFu) |
-			    ((((p & 0x00FF00u) * gx + (q & 0x00FF00u) * fx + 0x008000u) >> 8) & 0x00FF00u);
-			o[x] = plain ? (v | fmt->opaque)
-			             : (((v >> 16) & 255u) << fmt->r_shift | ((v >> 8) & 255u) << fmt->g_shift |
-			                (v & 255u) << fmt->b_shift | fmt->opaque);
-		}
+		cs_stretch_row(c, rows + (size_t)(y - y0) * pitch, l, fmt);
 	}
 	return 0;
 }
@@ -277,6 +383,9 @@ void cs_destroy(cs_ctx *c)
 	pt_destroy(c->pt);
 	free(c->tx);
 	free(c->ty);
+#ifdef CS_NEON
+	free(c->tq);
+#endif
 	crts_destroy(c->crt);
 	lcd3x_destroy(c->lcd);
 	scan_destroy(c->scan);
