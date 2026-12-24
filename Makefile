@@ -158,7 +158,7 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-ptdrift check-ptpre check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs
+check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-ptdrift check-ptpre check-ptneon check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs
 
 # The checks that run without SDL, built with AddressSanitizer and
 # UndefinedBehaviorSanitizer into build/asan, so an overrun, a use after free
@@ -232,6 +232,27 @@ check-ptpre:
 	@$(BUILD)/pt_pre_test
 	$(CC) -std=gnu11 -O1 -g -fsanitize=thread -Ishaders -Ishaders/pt -Ishaders/crt -Ishaders/lcd -Ishaders/scan -o $(BUILD)/pt_pre_tsan test/pt_pre_test.c $(CS_SRC) -lm -lpthread
 	@$(BUILD)/pt_pre_tsan > /dev/null && echo "ok: no race between the bands"
+
+# ChaOS: PT's last step at Aspect and Stretch, by hand for the Brick (NEON),
+# against the C: the same bytes, nothing read past a row, and check-ptpre
+# again on it. Built for the Brick's processor and run under emulation.
+ARM_CC ?= aarch64-linux-gnu-gcc
+ARM_RUN ?= qemu-aarch64
+CS_ARM := $(ARM_CC) -static -std=gnu11 -Wall -Wextra -O2 -Ishaders -Ishaders/pt -Ishaders/crt -Ishaders/lcd -Ishaders/scan
+CS_NEON_T := $(CS_ARM) -Wl,--wrap=malloc,--wrap=realloc,--wrap=free test/cs_neon_test.c $(CS_SRC) -lm -lpthread
+check-ptneon:
+	@mkdir -p $(BUILD)
+	@if ! command -v $(ARM_CC) > /dev/null || ! command -v $(ARM_RUN) > /dev/null; then \
+		echo "  skip check-ptneon: needs $(ARM_CC) and $(ARM_RUN)"; exit 0; fi; set -e; \
+	$(CS_NEON_T) -o $(BUILD)/cs_neon; \
+	$(CS_NEON_T) -DCS_NO_NEON -o $(BUILD)/cs_plain; \
+	$(CS_ARM) test/pt_pre_test.c $(CS_SRC) -lm -lpthread -o $(BUILD)/pt_pre_arm; \
+	$(ARM_RUN) $(BUILD)/cs_neon > $(BUILD)/cs_neon.txt; \
+	$(ARM_RUN) $(BUILD)/cs_plain > $(BUILD)/cs_plain.txt; \
+	grep -q '^neon 1$$' $(BUILD)/cs_neon.txt && grep -q '^neon 0$$' $(BUILD)/cs_plain.txt; \
+	sed 1d $(BUILD)/cs_neon.txt > $(BUILD)/cs_neon.cut; sed 1d $(BUILD)/cs_plain.txt | diff - $(BUILD)/cs_neon.cut; \
+	$(ARM_RUN) $(BUILD)/pt_pre_arm > /dev/null; \
+	echo "ok: PT's last step by hand draws the C's bytes ($$(wc -l < $(BUILD)/cs_neon.cut) pictures)"
 
 # ChaOS: PT's drifting light, swapped in whole every 4 frames
 check-ptdrift:
