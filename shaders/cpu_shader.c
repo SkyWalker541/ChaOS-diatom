@@ -15,6 +15,14 @@
 #define CS_NEON 1
 #include <arm_neon.h>
 #endif
+/* For check-ptneon alone: how many times each by-hand loop went round, so the
+ * check knows it was the by-hand step that drew */
+#ifdef CS_COUNT
+unsigned long cs_count_blend, cs_count_stretch;
+#define CS_COUNTED(n) ((n)++)
+#else
+#define CS_COUNTED(n) ((void)0)
+#endif
 
 /* ChaOS: PT AWAY FROM A WHOLE-NUMBER SCALE (Aspect, Stretch; the maintainer,
  * 2026-12-19). PT is drawn exactly as at Integer, at the largest whole scale
@@ -100,6 +108,7 @@ static void cs_blend_rows(uint32_t *restrict o, const uint32_t *restrict a,
 			uint16x8_t h = vmlal_high_u8(vmull_high_u8(p, vg), q, vf);
 
 			vst1q_u32(o + x, vreinterpretq_u32_u8(vrshrn_high_n_u16(vrshrn_n_u16(l, 8), h, 8)));
+			CS_COUNTED(cs_count_blend);
 		}
 	}
 #endif
@@ -119,11 +128,13 @@ struct cs_quad { uint8x16_t p, q, f; int base; };
 
 static struct cs_quad *cs_quads(const cs_tap *t, int n, int m, int *nq)
 {
-	struct cs_quad *k = NULL;
+	struct cs_quad *k;
+	void *mem = NULL;
 	int i, j, b;
 
 	*nq = n / 4;
-	if (!*nq || posix_memalign((void **)&k, 16, sizeof *k * (size_t)*nq)) { *nq = 0; return NULL; }
+	if (!*nq || posix_memalign(&mem, 16, sizeof *k * (size_t)*nq)) { *nq = 0; return NULL; }
+	k = mem;
 	for (i = 0; i < *nq; i++) {
 		uint8_t p[16], q[16], f[16];
 
@@ -166,6 +177,7 @@ static void cs_stretch_row(const cs_ctx *c, uint32_t *restrict o, const uint32_t
 			a = vmlsl_u8(vmlal_u8(a, vget_low_u8(q), vget_low_u8(k->f)), vget_low_u8(p), vget_low_u8(k->f));
 			b = vmlsl_high_u8(vmlal_high_u8(b, q, k->f), p, k->f);
 			vst1q_u32(o + x, vorrq_u32(vreinterpretq_u32_u8(vrshrn_high_n_u16(vrshrn_n_u16(a, 8), b, 8)), opq));
+			CS_COUNTED(cs_count_stretch);
 		}
 	}
 #endif

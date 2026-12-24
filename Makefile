@@ -239,7 +239,7 @@ check-ptpre:
 ARM_CC ?= aarch64-linux-gnu-gcc
 ARM_RUN ?= qemu-aarch64
 CS_ARM := $(ARM_CC) -static -std=gnu11 -Wall -Wextra -O2 -Ishaders -Ishaders/pt -Ishaders/crt -Ishaders/lcd -Ishaders/scan
-CS_NEON_T := $(CS_ARM) -Wl,--wrap=malloc,--wrap=realloc,--wrap=free test/cs_neon_test.c $(CS_SRC) -lm -lpthread
+CS_NEON_T := $(CS_ARM) -DCS_COUNT -Wl,--wrap=malloc,--wrap=realloc,--wrap=free test/cs_neon_test.c $(CS_SRC) -lm -lpthread
 check-ptneon:
 	@mkdir -p $(BUILD)
 	@if ! command -v $(ARM_CC) > /dev/null || ! command -v $(ARM_RUN) > /dev/null; then \
@@ -247,12 +247,13 @@ check-ptneon:
 	$(CS_NEON_T) -o $(BUILD)/cs_neon; \
 	$(CS_NEON_T) -DCS_NO_NEON -o $(BUILD)/cs_plain; \
 	$(CS_ARM) test/pt_pre_test.c $(CS_SRC) -lm -lpthread -o $(BUILD)/pt_pre_arm; \
-	$(ARM_RUN) $(BUILD)/cs_neon > $(BUILD)/cs_neon.txt; \
-	$(ARM_RUN) $(BUILD)/cs_plain > $(BUILD)/cs_plain.txt; \
-	grep -q '^neon 1$$' $(BUILD)/cs_neon.txt && grep -q '^neon 0$$' $(BUILD)/cs_plain.txt; \
-	sed 1d $(BUILD)/cs_neon.txt > $(BUILD)/cs_neon.cut; sed 1d $(BUILD)/cs_plain.txt | diff - $(BUILD)/cs_neon.cut; \
+	$(ARM_RUN) $(BUILD)/cs_neon > $(BUILD)/cs_neon.txt 2> $(BUILD)/cs_neon.how; \
+	$(ARM_RUN) $(BUILD)/cs_plain > $(BUILD)/cs_plain.txt 2> $(BUILD)/cs_plain.how; \
+	grep -qx 'by hand: both' $(BUILD)/cs_neon.how || { echo "FAIL: the by-hand step didn't draw"; exit 1; }; \
+	grep -qx 'by hand: none' $(BUILD)/cs_plain.how || { echo "FAIL: the C wasn't what drew"; exit 1; }; \
+	diff $(BUILD)/cs_plain.txt $(BUILD)/cs_neon.txt; \
 	$(ARM_RUN) $(BUILD)/pt_pre_arm > /dev/null; \
-	echo "ok: PT's last step by hand draws the C's bytes ($$(wc -l < $(BUILD)/cs_neon.cut) pictures)"
+	echo "ok: PT's last step by hand draws the C's bytes ($$(wc -l < $(BUILD)/cs_neon.txt) pictures)"
 
 # ChaOS: PT's drifting light, swapped in whole every 4 frames
 check-ptdrift:

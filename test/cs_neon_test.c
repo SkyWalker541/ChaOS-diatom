@@ -4,7 +4,8 @@
  * pixel at a time in C, twice the cost of drawing PT itself, and PT at Aspect
  * and Stretch became slower than lcd3x (the maintainer, 2026-12-23).
  *
- * Prints one line a picture, its hash; built with and without CS_NO_NEON the
+ * Prints one line a picture, its hash (and on stderr whether the by-hand
+ * loops ran, which the Makefile holds each build to); built with and without CS_NO_NEON the
  * two must print the same (the Makefile compares them). Every malloc and
  * realloc ends against a page that can't be touched, so a read or a write
  * past a row's end stops the test: the by-hand step reads ahead. */
@@ -15,6 +16,9 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
+
+/* cpu_shader.c's own word (CS_COUNT) on what drew, not a guess from here */
+extern unsigned long cs_count_blend, cs_count_stretch;
 
 #define SLOTS 256
 static struct { char *p, *map; size_t n, len; } slot[SLOTS];
@@ -92,11 +96,6 @@ int main(void)
 	static const float fx[][3] = { { 1, 0, 0.4f }, { 2, 0, 0 }, { 0, 1, 1 } };   /* effect, glare, bezel */
 	unsigned k, m, f, i;
 
-#if defined(__aarch64__) && !defined(CS_NO_NEON)
-	puts("neon 1");
-#else
-	puts("neon 0");
-#endif
 	for (k = 0; k < sizeof size / sizeof size[0]; k++) {
 		const int w = size[k][0], h = size[k][1], ow = size[k][2], oh = size[k][3];
 		uint32_t *src = malloc(sizeof *src * (size_t)w * h), *out = malloc(sizeof *out * (size_t)ow * oh);
@@ -131,5 +130,7 @@ int main(void)
 		free(src);
 		free(out);
 	}
+	fprintf(stderr, "by hand: %s\n", cs_count_blend && cs_count_stretch ? "both" :
+	        cs_count_blend || cs_count_stretch ? "one of the two" : "none");
 	return 0;
 }
