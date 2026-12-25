@@ -212,6 +212,18 @@ void diatom_options_clear_pending(void)
 	g_npending = 0;
 }
 
+/* ChaOS: whether an option really changed since this was last asked: a value
+ * the core already had, sent again, is nothing for it to answer */
+static bool g_changed;
+
+bool diatom_options_take_changed(void)
+{
+	bool was = g_changed;
+
+	g_changed = false;
+	return was;
+}
+
 bool diatom_options_set(const char *key, const char *value)
 {
 	diatom_option *o = find(key);
@@ -256,6 +268,7 @@ bool diatom_options_set(const char *key, const char *value)
 	if (strcmp(o->value, value)) {
 		snprintf(o->value, sizeof o->value, "%s", value);
 		g_active->dirty = true;
+		g_changed = true;
 	}
 	return true;
 }

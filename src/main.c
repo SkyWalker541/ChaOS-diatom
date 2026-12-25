@@ -629,12 +629,23 @@ static void install_crash_handlers(void)
  * of margin over that and still far short of anything a person would reach by
  * opening a menu. */
 #define SETTLE_FRAMES 180
-/* ChaOS: a core option was changed (SETOPT), so a new shape in the next few
- * frames is the core's answer to it - Crop Overscan's fewer lines - and not an
- * excursion: the rect follows. Before 0.9.35 a crop changed in a game after its
- * first three seconds was drawn stretched to the old shape until it ended. */
+/* ChaOS: a core option was changed, so a slightly smaller or larger picture in
+ * the next few frames is the core's answer to it - Crop Overscan's lines - and
+ * the rect follows, by as much as the picture changed from the last size said.
+ * By as much, and not to the new size: the game may be in a hires excursion
+ * at the time, which the rect must still not take. Slightly, so an excursion
+ * that starts in those frames isn't taken for one either: a crop is 16 lines
+ * or columns at most, 8%, and the nearest console mode is further. Before
+ * 0.9.35 a crop changed in a game after its first three seconds was drawn
+ * stretched to the old shape until it ended. */
 #define OPT_FRAMES 5
-static bool g_opt_set;
+
+static bool crop_sized(int was, int now)
+{
+	int d = now > was ? now - was : was - now;
+
+	return was > 0 && d * 12 <= was;
+}
 
 /* Display mode state. The BASE geometry is kept because that, not the current
  * geometry, is what a rect is ever computed from: the locked rect's invariant
@@ -1163,7 +1174,6 @@ static bool menu_pause(const diatom_session *sn)
 			diatom_options_emit();
 			break;
 		case DIATOM_MSG_SETOPT:
-			g_opt_set = true;
 			diatom_proto_send(diatom_options_set(m.key, m.value)
 			                  ? "OPTSET\tkey=%s" : "ERROR\tcode=bad_option\tmsg=%s",
 			                  m.key);
@@ -1698,6 +1708,7 @@ static int run_session_inner(const diatom_session *sn)
 	uint64_t step_t0 = 0, step_drop0 = 0;
 	long     locked_at = 0;     /* frame the current rect was computed on */
 	int      opt_left = 0;      /* ChaOS: frames an option's new shape is taken in */
+	int      said_w = 0, said_h = 0;   /* ChaOS: the last size the core said, taken or not */
 	/* The sound rate the resampler uses: the announced one, or what the core
 	 * really sends where that is known to differ (sound_rate). */
 	double   audio_rate = 0.0;
@@ -1894,7 +1905,9 @@ static int run_session_inner(const diatom_session *sn)
 	g_preview_ms = -1;
 	diatom_shading_start(sn->core, sn->rom, g_base_w);
 	locked_at = 0;
-	g_opt_set = false;          /* one set before this game is in its load geometry */
+	(void)diatom_options_take_changed();   /* one set before this game is in its load geometry */
+	said_w = g_base_w;
+	said_h = g_base_h;
 
 	/* Pace against a monotonic clock at the core's own rate, on an ABSOLUTE
 	 * schedule kept in floating point.
@@ -2183,16 +2196,30 @@ static int run_session_inner(const diatom_session *sn)
 		 * within half a second, during the boot logo. A hires menu opened
 		 * minutes in does not qualify and the rect stays put, which is the
 		 * behavior locking the rect exists to protect. */
-		if (g_opt_set) { g_opt_set = false; opt_left = OPT_FRAMES; }
+		if (diatom_options_take_changed()) opt_left = OPT_FRAMES;
 		if (diatom_env_geometry_changed()) {
 			int nw, nh;
 			double na;
 			bool settling = frames - locked_at < SETTLE_FRAMES;
 
 			geom_changes++;
-			if ((settling || opt_left > 0) &&
-			    diatom_env_new_geometry(&nw, &nh, &na) &&
-			    (nw != g_base_w || nh != g_base_h)) {
+			if (diatom_env_new_geometry(&nw, &nh, &na)) {
+				int sw = nw, sh = nh;
+
+				if (!settling && opt_left > 0 && crop_sized(said_w, nw) && crop_sized(said_h, nh)) {
+					nw = (g_base_w * nw + said_w / 2) / said_w;
+					nh = (g_base_h * nh + said_h / 2) / said_h;
+				} else if (!settling) {
+					nw = g_base_w;
+					nh = g_base_h;
+				}
+				said_w = sw;
+				said_h = sh;
+			} else {
+				nw = g_base_w;
+				nh = g_base_h;
+			}
+			if (nw != g_base_w || nh != g_base_h) {
 				printf("diatom: geometry settled %dx%d -> %dx%d "
 				       "at frame %ld\n",
 				       g_base_w, g_base_h, nw, nh, frames);
@@ -2253,7 +2280,6 @@ static int run_session_inner(const diatom_session *sn)
 				break;
 			case DIATOM_MSG_OPTIONS: diatom_options_emit(); break;
 			case DIATOM_MSG_SETOPT:
-				g_opt_set = true;
 				diatom_proto_send(diatom_options_set(m.key, m.value)
 				                  ? "OPTSET\tkey=%s"
 				                  : "ERROR\tcode=bad_option\tmsg=%s", m.key);
