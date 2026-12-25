@@ -171,6 +171,7 @@ void        diatom_options_define_v2(const struct retro_core_options_v2 *v2);
 void        diatom_options_define_vars(const struct retro_variable *vars);
 const char *diatom_options_get(const char *key);
 bool        diatom_options_set(const char *key, const char *value);
+bool        diatom_options_take_changed(void);   /* ChaOS: since last asked */
 /* ChaOS: the core's value changed for a moment, the old one to `was` */
 bool        diatom_options_hold(const char *key, const char *value, char *was, size_t cap);
 bool        diatom_options_take_update(void);   /* consumes the flag */

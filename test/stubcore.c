@@ -251,6 +251,8 @@ bool retro_load_game(const struct retro_game_info *game)
 	 * it - the geometry toggle, the crash frame, sysram - means something
 	 * different on the second game than on the first. */
 	frame = 0;
+	cur_w = BASE_W;              /* and in the base mode, not the hires one left */
+	cur_h = BASE_H;
 	/* Offered by every real core and discarded by Diatom until the state
 	 * plane. The port-1 entry is here so the "port 0 only" filter has
 	 * something to exclude rather than being untested. */

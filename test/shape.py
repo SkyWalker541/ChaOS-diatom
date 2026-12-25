@@ -9,7 +9,7 @@ option now, and a hires menu still can't move it.
 
 The desktop build and the stub core, whose option crops 8 lines at the top and
 bottom (STUBCORE_CROP), and which goes hires by itself 300 frames in. About
-ten seconds; skipped with no desktop build."""
+forty seconds; skipped with no desktop build."""
 import os, re, socket, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -74,8 +74,25 @@ try:
     send("SETOPT\tkey=stub_crop\tvalue=off"); r = rects(0.3)
     ck(r == [], f"from the menu: nothing until the game goes on ({r})")
     send("RESUME"); r = rects(0.5)
-    ck(len(r) == 1 and r[0][:2] == fit(512, 224, W, H), f"then the lines are back, the stub still hires ({r})")
+    ck(len(r) == 1 and r[0][:2] == fit(256, 224, W, H), f"then the lines are back, and the stub being hires is still not taken ({r})")
     send("STOP"); rects(0.5)
+
+    # Sent again unchanged, as the launcher does with every shader or display
+    # change, just as a game goes hires: nothing to answer, nothing moves
+    # (the separate review: the rect took the hires size, for good). And one
+    # that did change, just then: its own lines, not the hires width.
+    for mode, one, two in (("square", "off", "off"), ("integer", "off", "off"), ("square", "off", "on")):
+        t0 = time.time()
+        send(f"RUN\tcore={STUB}"); rects(0.8)
+        send(f"SETDISPLAY\tmode={mode}"); before = rects(0.3)[-1]
+        send(f"SETOPT\tkey=stub_crop\tvalue={one}"); rects(0.2)
+        rects(max(0, t0 + 4.5 - time.time()))
+        r = []
+        while time.time() < t0 + 7.5:
+            send(f"SETOPT\tkey=stub_crop\tvalue={two}"); r += rects(0.02)
+        want = [] if one == two else [fit(256, 208, W, H)]
+        ck([x[:2] for x in r] == want, f"{mode}, the option sent over and over ({one} to {two}) as it goes hires ({before[:2]}, {r})")
+        send("STOP"); rects(0.5)
     send("QUIT"); rects(0.3)
 finally:
     try:
