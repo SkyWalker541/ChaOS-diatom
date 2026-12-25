@@ -117,7 +117,7 @@ ifeq ($(PORT),pixel2)
   LDFLAGS += $(shell $(PKG_CONFIG) --libs $(PIXEL2_PKGS)) -lm -ldl -lpthread
 endif
 
-.PHONY: all clean check check-seam check-analog-press check-audio-idle check-audioidle check-padreset check-discs check-proto check-port check-cheats \
+.PHONY: all clean check check-seam check-analog-press check-audio-idle check-audioidle check-padreset check-discs check-shape check-proto check-port check-cheats \
         check-cheevos check-asan stub run-stub
 
 all: $(BIN)
@@ -362,6 +362,12 @@ check-padreset: $(STUB)
 check-discs: $(STUB)
 	$(FRESH_IF_BUILT)
 	@python3 test/discs.py
+
+# ChaOS: square pixels at the screen's height, and a crop changed in a game
+# (test/shape.py)
+check-shape: $(STUB)
+	$(FRESH_IF_BUILT)
+	@python3 test/shape.py
 
 # ChaOS: a PlayStation game's black boot frames keep the launcher's
 # "Loading..." up (test/holddark.py)

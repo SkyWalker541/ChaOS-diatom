@@ -83,6 +83,13 @@ void retro_set_environment(retro_environment_t cb)
 		static const struct retro_controller_info ci[] = { { pads, 2 }, { NULL, 0 } };
 		cb(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void *)ci);
 	}
+	/* STUBCORE_CROP: an option that crops 8 lines at the top and bottom, as
+	 * FCEUmm's does (test/shape.py) */
+	if (getenv("STUBCORE_CROP")) {
+		static const struct retro_variable vars[] = {
+			{ "stub_crop", "Crop; off|on" }, { NULL, NULL } };
+		cb(RETRO_ENVIRONMENT_SET_VARIABLES, (void *)vars);
+	}
 	/* STUBCORE_LOG: an INFO line every 10 frames, as a chatty core's (test/corelog.py) */
 	if (getenv("STUBCORE_LOG")) {
 		struct retro_log_callback l = { 0 };
@@ -362,6 +369,24 @@ void retro_run(void)
 		if (strcmp(now, was)) {
 			fprintf(stderr, "stub: input [%s]\n", now);
 			memcpy(was, now, sizeof was);
+		}
+	}
+
+	if (getenv("STUBCORE_CROP")) {
+		struct retro_variable v = { "stub_crop", NULL };
+		bool up = false;
+
+		if (env(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &up) && up &&
+		    env(RETRO_ENVIRONMENT_GET_VARIABLE, &v) && v.value) {
+			struct retro_game_geometry g = { 0 };
+
+			cur_h = strcmp(v.value, "on") ? BASE_H : BASE_H - 16;
+			g.base_width = cur_w;
+			g.base_height = cur_h;
+			g.max_width = MAX_W;
+			g.max_height = MAX_H;
+			g.aspect_ratio = 4.0f / 3.0f;
+			env(RETRO_ENVIRONMENT_SET_GEOMETRY, &g);
 		}
 	}
 
