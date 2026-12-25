@@ -39,6 +39,10 @@ const diatom_display_mode_info diatom_modes[] = {
 	  "next whole factor up: uniform pixels, edges cropped" },
 	{ "native",    DIATOM_SCALE_NATIVE,
 	  "1:1, no scaling at all" },
+	/* ChaOS: Aspect with the console's pixels square, whatever shape the core
+	 * asks for: NES and SNES at the screen's height, 8:7 (2026-12-25) */
+	{ "square",    DIATOM_SCALE_SQUARE_FIT,
+	  "square pixels, fits inside the panel" },
 };
 const int diatom_mode_count =
 	(int)(sizeof diatom_modes / sizeof diatom_modes[0]);
@@ -127,6 +131,9 @@ diatom_rect diatom_scale_rect(diatom_scale_mode mode, int src_w, int src_h,
 		if (f < 1) f = 1;
 		return centered(src_w * f, src_h * f, surf_w, surf_h);
 
+	case DIATOM_SCALE_SQUARE_FIT:
+		aspect = 0.0;           /* square pixels, target_aspect's rule */
+		/* fall through */
 	case DIATOM_SCALE_ASPECT_FIT:
 		a = target_aspect(src_w, src_h, aspect);
 		if ((double)surf_w / a <= (double)surf_h)

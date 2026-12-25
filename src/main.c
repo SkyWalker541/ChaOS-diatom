@@ -629,6 +629,12 @@ static void install_crash_handlers(void)
  * of margin over that and still far short of anything a person would reach by
  * opening a menu. */
 #define SETTLE_FRAMES 180
+/* ChaOS: a core option was changed (SETOPT), so a new shape in the next few
+ * frames is the core's answer to it - Crop Overscan's fewer lines - and not an
+ * excursion: the rect follows. Before 0.9.35 a crop changed in a game after its
+ * first three seconds was drawn stretched to the old shape until it ended. */
+#define OPT_FRAMES 5
+static bool g_opt_set;
 
 /* Display mode state. The BASE geometry is kept because that, not the current
  * geometry, is what a rect is ever computed from: the locked rect's invariant
@@ -1157,6 +1163,7 @@ static bool menu_pause(const diatom_session *sn)
 			diatom_options_emit();
 			break;
 		case DIATOM_MSG_SETOPT:
+			g_opt_set = true;
 			diatom_proto_send(diatom_options_set(m.key, m.value)
 			                  ? "OPTSET\tkey=%s" : "ERROR\tcode=bad_option\tmsg=%s",
 			                  m.key);
@@ -1690,6 +1697,7 @@ static int run_session_inner(const diatom_session *sn)
 	long     step_frames = 0, step_periods = 0;
 	uint64_t step_t0 = 0, step_drop0 = 0;
 	long     locked_at = 0;     /* frame the current rect was computed on */
+	int      opt_left = 0;      /* ChaOS: frames an option's new shape is taken in */
 	/* The sound rate the resampler uses: the announced one, or what the core
 	 * really sends where that is known to differ (sound_rate). */
 	double   audio_rate = 0.0;
@@ -1886,6 +1894,7 @@ static int run_session_inner(const diatom_session *sn)
 	g_preview_ms = -1;
 	diatom_shading_start(sn->core, sn->rom, g_base_w);
 	locked_at = 0;
+	g_opt_set = false;          /* one set before this game is in its load geometry */
 
 	/* Pace against a monotonic clock at the core's own rate, on an ABSOLUTE
 	 * schedule kept in floating point.
@@ -2174,12 +2183,14 @@ static int run_session_inner(const diatom_session *sn)
 		 * within half a second, during the boot logo. A hires menu opened
 		 * minutes in does not qualify and the rect stays put, which is the
 		 * behavior locking the rect exists to protect. */
+		if (g_opt_set) { g_opt_set = false; opt_left = OPT_FRAMES; }
 		if (diatom_env_geometry_changed()) {
 			int nw, nh;
 			double na;
+			bool settling = frames - locked_at < SETTLE_FRAMES;
 
 			geom_changes++;
-			if (frames - locked_at < SETTLE_FRAMES &&
+			if ((settling || opt_left > 0) &&
 			    diatom_env_new_geometry(&nw, &nh, &na) &&
 			    (nw != g_base_w || nh != g_base_h)) {
 				printf("diatom: geometry settled %dx%d -> %dx%d "
@@ -2202,9 +2213,10 @@ static int run_session_inner(const diatom_session *sn)
 				g_base_h      = nh;
 				g_base_aspect = na;
 				apply_display(g_mode, g_filter);
-				locked_at = frames;
+				if (settling) locked_at = frames;
 			}
 		}
+		if (opt_left > 0) opt_left--;
 
 		{
 			uint64_t p0 = diatom_port_now_us();
@@ -2241,6 +2253,7 @@ static int run_session_inner(const diatom_session *sn)
 				break;
 			case DIATOM_MSG_OPTIONS: diatom_options_emit(); break;
 			case DIATOM_MSG_SETOPT:
+				g_opt_set = true;
 				diatom_proto_send(diatom_options_set(m.key, m.value)
 				                  ? "OPTSET\tkey=%s"
 				                  : "ERROR\tcode=bad_option\tmsg=%s", m.key);
