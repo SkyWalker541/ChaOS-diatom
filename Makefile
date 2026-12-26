@@ -117,7 +117,7 @@ ifeq ($(PORT),pixel2)
   LDFLAGS += $(shell $(PKG_CONFIG) --libs $(PIXEL2_PKGS)) -lm -ldl -lpthread
 endif
 
-.PHONY: all clean check check-seam check-analog-press check-audio-idle check-audioidle check-padreset check-discs check-shape check-proto check-port check-cheats \
+.PHONY: all clean check check-seam check-analog-press check-audio-idle check-audioidle check-padreset check-discs check-pages check-shape check-proto check-port check-cheats \
         check-cheevos check-asan stub run-stub
 
 all: $(BIN)
@@ -158,7 +158,7 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-savefail check-core check-options check-ptdrift check-ptpre check-ptneon check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs
+check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-savefail check-core check-options check-ptdrift check-ptpre check-ptneon check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs check-pages
 
 # The checks that run without SDL, built with AddressSanitizer and
 # UndefinedBehaviorSanitizer into build/asan, so an overrun, a use after free
@@ -199,6 +199,12 @@ check-audio-idle:
 	$(CC) -std=gnu11 -Wall -Wextra -O1 -o build/audio_idle_test test/audio_idle_test.c
 	@./build/audio_idle_test
 	@python3 test/aidle_same.py
+
+# ChaOS: the page on the panel never drawn into after a handover (port/port_pages.h)
+check-pages:
+	@mkdir -p build
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -o build/pages_test test/pages_test.c
+	@./build/pages_test
 
 # ChaOS: the DualShock's ANALOG button from the game menu (src/analog_press.h)
 check-analog-press:
