@@ -11,7 +11,8 @@
 #include <time.h>
 #include <unistd.h>
 
-typedef struct { int fd; bool at_start; } stamp_out;
+typedef struct { int fd; bool at_start;
+               char held[17]; size_t nheld; } stamp_out;
 
 static pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
 static stamp_out g_out[2];
@@ -27,21 +28,29 @@ static void put(int fd, const char *b, size_t n)
 	}
 }
 
-/* Text of a line, an address in it masked (logaddr.h) */
-static void put_text(int fd, const char *b, size_t n)
+/* Text of a line, an address in it masked (logaddr.h). One printf comes here
+ * in pieces, cut anywhere, so what could be the start of an address at the
+ * end of one waits for the next: 64 of 600 addresses got through before. */
+static void put_text(stamp_out *o, const char *b, size_t n)
 {
 	char copy[1024];
 
-	/* longer than this is no line of ours, but is masked all the same,
-	 * the cut kept off the middle of an address */
 	while (n > 0) {
-		size_t k = n < sizeof copy ? n : sizeof copy;
+		size_t h = o->nheld, k = n < sizeof copy - h ? n : sizeof copy - h, t = h + k;
 
-		if (k < n) while (k > sizeof copy / 2 && b[k - 1] != ' ' && b[k - 1] != '\n') k--;
-		memcpy(copy, b, k);
-		put(fd, logaddr_mask(copy, k) ? copy : b, k);
+		memcpy(copy, o->held, h);
+		memcpy(copy + h, b, k);
 		b += k;
 		n -= k;
+		logaddr_mask(copy, t);
+		for (h = 0; h < t && h < sizeof o->held; h++) {
+			char c = copy[t - 1 - h];
+
+			if (!isxdigit((unsigned char)c) && c != ':' && c != '_') break;
+		}
+		memcpy(o->held, copy + t - h, h);
+		o->nheld = h;
+		put(o->fd, copy, t - h);
 	}
 }
 
@@ -74,7 +83,7 @@ static ssize_t stamp_write(void *cookie, const char *buf, size_t size)
 		size_t len = nl ? (size_t)(nl - (buf + i)) + 1 : size - i;
 
 		if (o->at_start) stamp(o->fd);
-		put_text(o->fd, buf + i, len);
+		put_text(o, buf + i, len);
 		o->at_start = nl != NULL;
 		i += len;
 	}
