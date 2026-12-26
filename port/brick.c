@@ -43,6 +43,7 @@
 #include "diatom_port.h"
 #include "ladder.h"
 #include "port_audio_idle.h"
+#include "port_pages.h"
 #include "port_clock.h"
 #include "port_cpufreq.h"
 #include "port_sticks.h"
@@ -322,6 +323,60 @@ static const unsigned char bright_ladder[] = {
 #define BRIGHT_LEVELS ((int)(sizeof bright_ladder / sizeof bright_ladder[0]) - 1)
 
 static int g_disp_fd = -1;
+
+/* ChaOS: a layer of the display engine, as the vendor's sunxi_display2.h has it
+ * (struct disp_layer_config, laid out by hand: the toolchain has no such
+ * header). The launcher reads the same one (its src/device/brick.c). */
+#define DISP_LAYER_GET_CONFIG 0x48
+struct disp_layer {
+	int mode;                        /* 0: a buffer */
+	unsigned char zorder, alpha_mode, alpha_value;
+	struct { int x, y; unsigned w, h; } screen_win;
+	bool trd_out;
+	int out_trd_mode;
+	struct {
+		unsigned long long addr[3];
+		struct { unsigned w, h; } size[3];
+		unsigned align[3];
+		int format, color_space;
+		unsigned trd_right_addr[3];
+		bool pre_multiply;
+		struct { long long x, y, w, h; } crop;
+		int flags, scan;
+	} fb;
+	unsigned id, pad;
+	bool enable;
+	unsigned channel, layer_id;
+};
+_Static_assert(sizeof(void *) != 8 || (sizeof(struct disp_layer) == 184 &&
+               offsetof(struct disp_layer, fb) == 32 && offsetof(struct disp_layer, fb.crop) == 120 &&
+               offsetof(struct disp_layer, enable) == 168),
+               "struct disp_layer_config as the kernel has it");
+
+/* The page the panel is showing, whoever put it there; -1 not known */
+static int glass_page(void)
+{
+	unsigned ch, id;
+
+	if (g_disp_fd < 0) return -1;
+	for (ch = 0; ch < 4; ch++)
+		for (id = 0; id < 4; id++) {
+			struct disp_layer l;
+			unsigned long a[4] = { 0, (unsigned long)(uintptr_t)&l, 1, 0 };
+
+			memset(&l, 0, sizeof l);
+			l.channel = ch;
+			l.layer_id = id;
+			if (ioctl(g_disp_fd, DISP_LAYER_GET_CONFIG, a) < 0 || !l.enable || l.mode != 0 ||
+			    l.channel != ch || l.layer_id != id ||
+			    l.fb.addr[0] < g_finfo.smem_start ||
+			    l.fb.addr[0] >= (unsigned long long)g_finfo.smem_start + g_finfo.smem_len)
+				continue;
+			return page_on_glass(l.fb.addr[0], l.fb.crop.y, g_finfo.smem_start,
+			                     g_finfo.smem_len, g_finfo.line_length, g_vinfo.yres, g_pages);
+		}
+	return -1;
+}
 
 static int g_mixer_fd = -1;
 static int g_level = -1;        /* the position last read or written; -1 none */
@@ -1909,7 +1964,7 @@ void diatom_port_present(const void *src, int w, int h, size_t pitch,
                          diatom_filter filter)
 {
 	uint64_t t0 = 0, t1 = 0;
-	bool rect_changed;
+	bool rect_changed, first;
 	int page;
 
 	/* Dupe frame: the front page already shows it. Nothing to draw, nothing
@@ -1964,22 +2019,30 @@ void diatom_port_present(const void *src, int w, int h, size_t pitch,
 		diatom_port_log(DIATOM_LOG_WARN, "present: no scale map; frame dropped");
 		return;
 	}
-	/* A smaller rect leaves the old picture around the new one. Only on a mode
-	 * change, so the cost of wiping every page does not matter. */
+	/* A smaller rect leaves the old picture around the new one. Each page is
+	 * wiped as it is next drawn into (ChaOS): all at once blanked the one on
+	 * the panel too. */
 	if (rect_changed) {
-		clear_pages();
-		memset(g_osd_painted, 0, sizeof g_osd_painted);
-		memset(g_dot_painted, 0, sizeof g_dot_painted);
-		memset(g_ov_painted, 0, sizeof g_ov_painted);
+		int p;
+		for (p = 0; p < FB_PAGES; p++) g_page_stale[p] = true;
 	}
 
 	g_ov_live = g_ov && diatom_port_now_us() < g_ov_until;
 
 	/* The first frame after a handover: every page may hold the launcher's
-	 * drawing. */
-	if (!g_presented) {
+	 * drawing, and the one on the panel is the launcher's choice, not the last
+	 * this port showed (port_pages.h). Nothing of this port's is in flight:
+	 * present_stop saw to it. */
+	first = !g_presented;
+	if (first) {
 		int p;
 		for (p = 0; p < FB_PAGES; p++) g_page_stale[p] = true;
+		if (!g_pan_broken) {
+			p = glass_page();
+			pthread_mutex_lock(&g_flip_mx);
+			g_front = p;
+			pthread_mutex_unlock(&g_flip_mx);
+		}
 	}
 
 	if (g_pan_broken) {
@@ -2009,9 +2072,7 @@ void diatom_port_present(const void *src, int w, int h, size_t pitch,
 	 * thread has not started panning it, so overwriting it just replaces a
 	 * frame nobody saw with a newer one. Latest wins. */
 	pthread_mutex_lock(&g_flip_mx);
-	for (page = 0; page < g_pages; page++)
-		if (page != g_front && page != g_inflight && page != g_pending)
-			break;
+	page = page_pick(g_pages, g_front, g_inflight, g_pending, first);
 	if (page == g_pages) {
 		page      = g_pending;
 		g_pending = -1;
@@ -2050,7 +2111,20 @@ void diatom_port_present(const void *src, int w, int h, size_t pitch,
 	g_presented = true;
 	g_pending = page;
 	pthread_cond_signal(&g_flip_cv);
-	pthread_mutex_unlock(&g_flip_mx);
+	if (first) {
+		char m[96];
+		bool known = g_front >= 0;
+
+		snprintf(m, sizeof m, "present: the panel was on page %d, the game goes on in page %d",
+		         g_front, page);
+		pthread_mutex_unlock(&g_flip_mx);
+		diatom_port_log(DIATOM_LOG_INFO, m);
+		/* not known which was showing: nothing more is drawn until it is
+		 * this one, a refresh at most */
+		if (!known) flip_drain();
+	} else {
+		pthread_mutex_unlock(&g_flip_mx);
+	}
 
 	if (g_present_debug) {
 		static int n;
