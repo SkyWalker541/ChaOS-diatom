@@ -73,7 +73,11 @@ void tv_destroy(tv_ctx *c)
 
 void tv_set_params(tv_ctx *c, const float *v)
 {
-	memcpy(c->p, v, sizeof c->p);
+	const sh_param *d = c->light ? tv_bright_params : tv_soft_params;
+	int i;
+
+	/* a file written by hand can say anything */
+	for (i = 0; i < TV_NPARAMS; i++) c->p[i] = v[i] >= d[i].min ? v[i] <= d[i].max ? v[i] : d[i].max : d[i].min;
 	c->w = 0;
 	c->ready = 0;
 }
