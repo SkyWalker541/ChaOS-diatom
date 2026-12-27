@@ -142,7 +142,13 @@ typedef enum {
 	DIATOM_SHADER_PT,
 	DIATOM_SHADER_CRT,
 	DIATOM_SHADER_LCD,
-	DIATOM_SHADER_SCAN
+	DIATOM_SHADER_SCAN,
+	DIATOM_SHADER_ZFAST,
+	DIATOM_SHADER_EASY,
+	DIATOM_SHADER_SMOOTH,
+	DIATOM_SHADER_LCD1X,
+	DIATOM_SHADER_DOT,
+	DIATOM_SHADER_SHARP
 } diatom_shader;
 
 void diatom_port_shader(diatom_shader kind, const float *params, int nparams);

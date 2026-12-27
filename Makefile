@@ -12,9 +12,13 @@
 
 PORT ?= desktop
 
+# ChaOS: the CPU shaders, a folder each (shaders/cpu_shader.h)
+SHADER_SRC := shaders/cpu_shader.c $(sort $(wildcard shaders/*/*.c))
+SHADER_I   := -Ishaders $(patsubst %/,-I%,$(sort $(dir $(wildcard shaders/*/*.h))))
+
 CC      ?= cc
 CFLAGS  += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2
-CFLAGS  += -Iinclude -Isrc -Iport -Ishaders/pt -Ishaders/crt -Ishaders/lcd -Ishaders/scan -Ishaders -Ivendor/rcheevos/include
+CFLAGS  += -Iinclude -Isrc -Iport $(SHADER_I) -Ivendor/rcheevos/include
 # Header dependency tracking. Without it, changing a struct in diatom.h leaves
 # stale objects calling through old member offsets - which on 2026-08-26 turned
 # serialize_size() into a call to a different function entirely and made state
@@ -31,8 +35,7 @@ BUILD := build/$(PORT)
 SRC   := src/main.c src/rewind.c src/cheats.c src/cheevos.c src/core.c src/env.c src/scale.c src/audio.c src/save.c src/proto.c src/options.c src/zip.c src/levels.c src/logstamp.c port/$(PORT).c
 # Shaders (ChaOS): the host's choice of shader, the CPU ports' shared drawing,
 # and the shaders themselves
-SRC   += src/shading.c port/shade.c shaders/pt/pt_shader.c
-SRC   += shaders/cpu_shader.c shaders/crt/crts.c shaders/lcd/lcd3x.c shaders/scan/scanlines.c
+SRC   += src/shading.c port/shade.c $(SHADER_SRC)
 OBJ   := $(SRC:%.c=$(BUILD)/%.o)
 # ChaOS: 7-Zip's C decoder, for .7z games (lib/7z), someone else's C built quietly
 OBJ   += $(BUILD)/lib/7z/chaos_7z.o
@@ -75,7 +78,7 @@ $(RC_OBJ): CFLAGS := $(RC_CFLAGS)
 $(BUILD)/shaders/pt/pt_shader.o: CFLAGS += -O3 -fno-trapping-math -fno-math-errno -ffp-contract=off
 # crt-lottes-fast and lcd3x (ChaOS) the same way, and tested the same way
 # (test/pt/othc.c against the GLSL)
-$(BUILD)/shaders/crt/crts.o $(BUILD)/shaders/lcd/lcd3x.o $(BUILD)/shaders/scan/scanlines.o: CFLAGS += -O3 -fno-trapping-math -fno-math-errno -ffp-contract=off
+$(patsubst %.c,$(BUILD)/%.o,$(filter-out shaders/cpu_shader.c shaders/pt/%,$(SHADER_SRC))): CFLAGS += -O3 -fno-trapping-math -fno-math-errno -ffp-contract=off
 
 ifeq ($(PORT),desktop)
   # sdl2-config ships with SDL2 itself; pkg-config is a separate install and is
@@ -158,7 +161,7 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-savefail check-core check-options check-ptdrift check-ptpre check-ptneon check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs check-pages
+check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-savefail check-core check-options check-ptdrift check-ptpre check-ptneon check-shaders check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs check-pages
 
 # The checks that run without SDL, built with AddressSanitizer and
 # UndefinedBehaviorSanitizer into build/asan, so an overrun, a use after free
@@ -231,20 +234,39 @@ check-zip:
 	@$(BUILD)/zip_test
 
 # ChaOS: PT at Aspect and Stretch, Integer's picture scaled (cpu_shader.c)
-CS_SRC := shaders/cpu_shader.c shaders/pt/pt_shader.c $(wildcard shaders/crt/*.c shaders/lcd/*.c shaders/scan/*.c)
+CS_SRC := $(SHADER_SRC)
 check-ptpre:
 	@mkdir -p $(BUILD)
-	$(CC) -std=gnu11 -Wall -Wextra -O2 -fsanitize=address,undefined -Ishaders -Ishaders/pt -Ishaders/crt -Ishaders/lcd -Ishaders/scan -o $(BUILD)/pt_pre_test test/pt_pre_test.c $(CS_SRC) -lm -lpthread
+	$(CC) -std=gnu11 -Wall -Wextra -O2 -fsanitize=address,undefined $(SHADER_I) -o $(BUILD)/pt_pre_test test/pt_pre_test.c $(CS_SRC) -lm -lpthread
 	@$(BUILD)/pt_pre_test
-	$(CC) -std=gnu11 -O1 -g -fsanitize=thread -Ishaders -Ishaders/pt -Ishaders/crt -Ishaders/lcd -Ishaders/scan -o $(BUILD)/pt_pre_tsan test/pt_pre_test.c $(CS_SRC) -lm -lpthread
+	$(CC) -std=gnu11 -O1 -g -fsanitize=thread $(SHADER_I) -o $(BUILD)/pt_pre_tsan test/pt_pre_test.c $(CS_SRC) -lm -lpthread
 	@$(BUILD)/pt_pre_tsan > /dev/null && echo "ok: no race between the bands"
+
+# ChaOS: every shader but PT (check-ptpre's), at the sizes games come in and
+# some they don't; each console's own styles; and what the Brick's processor
+# draws by hand against the C (test/shaders_test.c says what each holds)
+SH_T := -std=gnu11 -Wall -Wextra -Iinclude -Isrc $(SHADER_I) test/shaders_test.c src/shading.c $(SHADER_SRC) -lm -lpthread
+check-shaders:
+	@mkdir -p $(BUILD)
+	$(CC) -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o $(BUILD)/shaders_test $(SH_T)
+	@$(BUILD)/shaders_test
+	$(CC) -O1 -g -fsanitize=thread -o $(BUILD)/shaders_tsan $(SH_T)
+	@$(BUILD)/shaders_tsan threads
+	@if ! command -v $(ARM_CC) > /dev/null || ! command -v $(ARM_RUN) > /dev/null; then \
+		echo "  skip check-shaders' ARM half: needs $(ARM_CC) and $(ARM_RUN)"; exit 0; fi; set -e; \
+	$(ARM_CC) -static -O2 -o $(BUILD)/shaders_arm $(SH_T); \
+	$(ARM_CC) -static -O2 -DCS_NO_NEON -o $(BUILD)/shaders_armc $(SH_T); \
+	$(ARM_RUN) $(BUILD)/shaders_arm hashes > $(BUILD)/shaders_arm.txt; \
+	$(ARM_RUN) $(BUILD)/shaders_armc hashes > $(BUILD)/shaders_armc.txt; \
+	diff $(BUILD)/shaders_armc.txt $(BUILD)/shaders_arm.txt; \
+	echo "ok: Sharp Pixels, Smooth and Dot by hand draw the C's bytes ($$(wc -l < $(BUILD)/shaders_arm.txt) pictures)"
 
 # ChaOS: PT's last step at Aspect and Stretch, by hand for the Brick (NEON),
 # against the C: the same bytes, nothing read past a row, and check-ptpre
 # again on it. Built for the Brick's processor and run under emulation.
 ARM_CC ?= aarch64-linux-gnu-gcc
 ARM_RUN ?= qemu-aarch64
-CS_ARM := $(ARM_CC) -static -std=gnu11 -Wall -Wextra -O2 -Ishaders -Ishaders/pt -Ishaders/crt -Ishaders/lcd -Ishaders/scan
+CS_ARM := $(ARM_CC) -static -std=gnu11 -Wall -Wextra -O2 $(SHADER_I)
 CS_NEON_T := $(CS_ARM) -DCS_COUNT -Wl,--wrap=malloc,--wrap=realloc,--wrap=free test/cs_neon_test.c $(CS_SRC) -lm -lpthread
 check-ptneon:
 	@mkdir -p $(BUILD)
@@ -392,14 +414,12 @@ PORT_TEST := $(BUILD)/port-test
 check-port: $(PORT_TEST)
 	@./$(PORT_TEST)
 
-$(PORT_TEST): test/port_test.c port/desktop.c port/shade.c shaders/pt/pt_shader.c \
-              shaders/cpu_shader.c shaders/crt/crts.c shaders/lcd/lcd3x.c shaders/scan/scanlines.c \
+$(PORT_TEST): test/port_test.c port/desktop.c port/shade.c $(SHADER_SRC) \
               port/port_clock.h port/shade.h include/diatom_port.h
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O1 -g \
-	      -Iinclude -Isrc -Iport -Ishaders/pt -Ishaders/crt -Ishaders/lcd -Ishaders/scan -Ishaders -o $@ test/port_test.c port/desktop.c \
-	      port/shade.c shaders/pt/pt_shader.c shaders/cpu_shader.c shaders/crt/crts.c \
-	      shaders/lcd/lcd3x.c shaders/scan/scanlines.c $(SDL_CFLAGS) $(SDL_LIBS) -lm
+	      -Iinclude -Isrc -Iport $(SHADER_I) -o $@ test/port_test.c port/desktop.c \
+	      port/shade.c $(SHADER_SRC) $(SDL_CFLAGS) $(SDL_LIBS) -lm
 
 # ChaOS: upstream's check-save, under another name (check-save here is
 # ChaOS's own): the save writer against a card that fails, save.c built into

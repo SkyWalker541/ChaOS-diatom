@@ -1,6 +1,6 @@
 /* The CPU shaders, one interface (ChaOS).
  *
- * ChaOS-diatom draws four shaders with the CPU, each for the consoles it
+ * ChaOS-diatom draws ten shaders with the CPU, each for the consoles it
  * suits (the launcher shows each console only its own):
  *
  *   CS_PT    PT SkyWalker541 (shaders/pt)        Game Boy, Color, Advance
@@ -9,6 +9,12 @@
  *   CS_LCD   lcd3x (shaders/lcd)                 Game Gear, Neo Geo Pocket
  *   CS_SCAN  res-independent-scanlines           the CRT consoles, a lighter
  *            (shaders/scan)                      choice than crt-lottes-fast
+ *   CS_ZFAST zfast-crt (shaders/zfast)           the CRT consoles
+ *   CS_EASY  crt-easymode (shaders/easymode)     the CRT consoles
+ *   CS_SMOOTH MMPX (shaders/mmpx), scaled        the CRT consoles
+ *   CS_LCD1X lcd1x (shaders/lcd1x)               the handhelds, PT's and lcd3x's
+ *   CS_DOT   Themaister's dot (shaders/dot)      the handhelds
+ *   CS_SHARP sharp-bilinear (shaders/sharp)      all of them: even pixels, no effect
  *
  * Each is drawn the same way - a frame begun once, then its screen rows in
  * bands from any number of threads, each with its own cs_band - so the
@@ -23,13 +29,16 @@
 
 #include "pt_shader.h"     /* pt_format */
 
-enum { CS_NONE, CS_PT, CS_CRT, CS_LCD, CS_SCAN, CS_KINDS };
+enum { CS_NONE, CS_PT, CS_CRT, CS_LCD, CS_SCAN,
+       CS_ZFAST, CS_EASY, CS_SMOOTH, CS_LCD1X, CS_DOT, CS_SHARP, CS_KINDS };
 
 typedef struct cs_ctx cs_ctx;
 typedef struct cs_band cs_band;
 
 /* A kind's name ("PT SkyWalker541"), its parameters' count, and each one's
- * GLSL name and default. NULL / 0 for CS_NONE or an unknown kind. */
+ * GLSL name and default. NULL / 0 for CS_NONE or an unknown kind; a kind may
+ * also have no parameters (CS_SMOOTH, CS_SHARP), so whether there is one is
+ * cs_name's to say. */
 const char *cs_name(int kind);
 int         cs_nparams(int kind);
 const char *cs_param_name(int kind, int i);

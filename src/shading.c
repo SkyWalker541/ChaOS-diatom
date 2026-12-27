@@ -6,17 +6,17 @@
  *         nes sms md pce sfc     crt-lottes-fast
  *         gg ngp ngpc            lcd3x
  *
- * and a CRT console may have the lighter of two instead: `style = scanlines`
- * in its settings gives it res-independent-scanlines (shaders/scan), which
- * costs the CPU a tenth of what crt-lottes-fast does. A PT console may have
- * `style = lcd3x`, lcd3x's grid, which looks the same at any size.
+ * and may have another instead, by `style =` in its settings, of those made
+ * for its kind of screen (STYLES, below): a television's scanlines
+ * (shaders/scan, a tenth of crt-lottes-fast's cost), zfast, easymode or
+ * smooth; a handheld's lcd3x, lcd1x or dot; and sharp for them all.
  *
  * The launcher decides. Before each RUN it sends SETSHADER with a small file
  * of the settings for that game's console, written from its Shaders menu:
  *
  *         console = gbc          the console's tag, lower case
  *         enabled = 1            on, or 0 for off
- *         style = scanlines      a CRT console's lighter shader (optional)
+ *         style = scanlines      another of the console's shaders (optional)
  *         PT_PIXEL_EFFECT = 2    any of its shader's parameters, by GLSL name
  *
  * and sends it again whenever they change in the in-game menu, which applies
@@ -165,15 +165,28 @@ static int cfg_path(char *out, size_t cap)
 	return 1;
 }
 
-/* The shader a console's games get: its own, or for a CRT console with
- * `style = scanlines`, the scanlines, and for a Game Boy console with
- * `style = lcd3x`, lcd3x. */
+/* The shader a console's games get: its own, or the one its `style` names, of
+ * those for its kind of screen: a television's for the CRT consoles, an
+ * LCD's for the handhelds. A style that isn't for it is its own shader. */
+enum { TV = 1, LCD = 2 };
+static const struct { const char *style; int kind, screens; } STYLES[] = {
+	{ "scanlines", CS_SCAN,   TV },
+	{ "zfast",     CS_ZFAST,  TV },
+	{ "easymode",  CS_EASY,   TV },
+	{ "smooth",    CS_SMOOTH, TV },
+	{ "lcd3x",     CS_LCD,    LCD },
+	{ "lcd1x",     CS_LCD1X,  LCD },
+	{ "dot",       CS_DOT,    LCD },
+	{ "sharp",     CS_SHARP,  TV | LCD },
+};
+
 static int kind_for(int con, const char *style)
 {
-	if (CON_KIND[con] == CS_CRT && style && !strcasecmp(style, "scanlines")) return CS_SCAN;
-	/* a Game Boy may have lcd3x's grid instead of PT, which looks the same
-	 * at any size */
-	if (CON_KIND[con] == CS_PT && style && !strcasecmp(style, "lcd3x")) return CS_LCD;
+	const int screen = CON_KIND[con] == CS_CRT ? TV : LCD;
+	size_t i;
+
+	for (i = 0; style && i < sizeof STYLES / sizeof STYLES[0]; i++)
+		if ((STYLES[i].screens & screen) && !strcasecmp(style, STYLES[i].style)) return STYLES[i].kind;
 	return CON_KIND[con];
 }
 
@@ -305,6 +318,7 @@ static int choose(const char *core, const char *rom, int base_w, float *p, int *
 	*enabled = 1;
 	read_cfg(con, CS_NONE, NULL, NULL, style, sizeof style);
 	*kind = kind_for(con, style);
+	memset(p, 0, MAXP * sizeof *p);      /* a shader may have no settings, and p[0] is still compared */
 	recommended(con, *kind, p);
 	read_cfg(con, *kind, p, enabled, NULL, 0);
 	/* PT's LCD Dot is gone from ChaOS (too slow on the Brick): Off */

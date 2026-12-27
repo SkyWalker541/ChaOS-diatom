@@ -41,7 +41,10 @@ static uint64_t  g_cost_us;
 static unsigned  g_cost_n;
 
 _Static_assert((int)DIATOM_SHADER_PT == CS_PT && (int)DIATOM_SHADER_CRT == CS_CRT &&
-               (int)DIATOM_SHADER_LCD == CS_LCD && (int)DIATOM_SHADER_SCAN == CS_SCAN,
+               (int)DIATOM_SHADER_LCD == CS_LCD && (int)DIATOM_SHADER_SCAN == CS_SCAN &&
+               (int)DIATOM_SHADER_ZFAST == CS_ZFAST && (int)DIATOM_SHADER_EASY == CS_EASY &&
+               (int)DIATOM_SHADER_SMOOTH == CS_SMOOTH && (int)DIATOM_SHADER_LCD1X == CS_LCD1X &&
+               (int)DIATOM_SHADER_DOT == CS_DOT && (int)DIATOM_SHADER_SHARP == CS_SHARP,
                "diatom_shader and cpu_shader.h agree");
 
 void shade_set(diatom_shader kind, const float *params, int nparams)
@@ -51,8 +54,9 @@ void shade_set(diatom_shader kind, const float *params, int nparams)
 	int n = cs_nparams((int)kind);
 
 	pthread_mutex_lock(&g_set_mx);
-	g_set_kind = n > 0 && n <= 64 && params && nparams == n ? (int)kind : CS_NONE;
-	if (g_set_kind) memcpy(g_set_params, params, (size_t)n * sizeof *params);
+	/* a shader may have no settings (Smooth, Sharp Pixels) */
+	g_set_kind = cs_name((int)kind) && n <= 64 && nparams == n && (params || !n) ? (int)kind : CS_NONE;
+	if (g_set_kind && n) memcpy(g_set_params, params, (size_t)n * sizeof *params);
 	g_set_new = 1;
 	pthread_mutex_unlock(&g_set_mx);
 

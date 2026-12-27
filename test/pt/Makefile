@@ -14,10 +14,11 @@ HDRS    := $(PT)/pt_shader.h $(PT)/pt_math.h ppm.h
 
 all: glref ptc ptref ptref_flat othc frames refs
 
-# crt-lottes-fast, lcd3x and the scanlines (ChaOS)
-OTH     := ../../shaders/crt/crts.c ../../shaders/lcd/lcd3x.c ../../shaders/scan/scanlines.c
-othc: othc.c $(OTH) ../../shaders/crt/crts.h ../../shaders/lcd/lcd3x.h ../../shaders/scan/scanlines.h ppm.h
-	$(CC) $(PTFLAGS) $(CFLAGS) -I$(PT) -I../../shaders/crt -I../../shaders/lcd -I../../shaders/scan -o $@ othc.c $(OTH) -lm
+# Every other CPU shader (ChaOS)
+OTH     := ../../shaders/cpu_shader.c $(wildcard ../../shaders/*/*.c)
+OTHI    := -I../../shaders $(patsubst %/,-I%,$(sort $(dir $(wildcard ../../shaders/*/*.h))))
+othc: othc.c $(OTH) $(wildcard ../../shaders/*.h ../../shaders/*/*.h) ppm.h
+	$(CC) $(PTFLAGS) $(CFLAGS) $(OTHI) -o $@ othc.c $(OTH) -lm -lpthread
 
 glref: glref.c ppm.h
 	$(CC) -O2 $(CFLAGS) -o $@ glref.c -lEGL -lGLESv2

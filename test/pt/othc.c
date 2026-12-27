@@ -1,7 +1,6 @@
-/* The CPU ports of crt-lottes-fast, lcd3x and the scanlines, for comparing
- * with glref.
+/* The CPU ports of the shaders but PT, for comparing with glref.
  *
- *   othc crt|lcd|scan in.ppm scale|WxH out.ppm [NAME=value ...]
+ *   othc crt|lcd|scan|zfast|easymode|lcd1x|dot|smooth|sharp in.ppm scale|WxH out.ppm [NAME=value ...]
  *
  * Draws in three bands, as the device does, to test the bands' seams too.
  */
@@ -15,6 +14,7 @@ static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
 #include "crts.h"
 #include "lcd3x.h"
 #include "scanlines.h"
+#include "cpu_shader.h"
 #include "ppm.h"
 
 int main(int argc, char **argv)
@@ -33,7 +33,46 @@ int main(int argc, char **argv)
 	for (i = 0; i < w * h; i++)
 		src[i] = (uint32_t)in.px[i * 3] << 16 | (uint32_t)in.px[i * 3 + 1] << 8 | in.px[i * 3 + 2];
 
-	if (!strcmp(argv[1], "crt")) {
+	/* those since 2026-12-26, through the interface they are drawn by */
+	static const struct { const char *name; int kind; } more[] = {
+		{ "zfast", CS_ZFAST }, { "easymode", CS_EASY }, { "lcd1x", CS_LCD1X },
+		{ "dot", CS_DOT }, { "smooth", CS_SMOOTH }, { "sharp", CS_SHARP } };
+	int kind = 0;
+	for (i = 0; i < (int)(sizeof more / sizeof more[0]); i++)
+		if (!strcmp(argv[1], more[i].name)) kind = more[i].kind;
+
+	if (kind) {
+		float v[64];
+		cs_ctx *c = cs_create(kind);
+		cs_band *bd = cs_band_create();
+		for (i = 0; i < cs_nparams(kind); i++) v[i] = cs_param_def(kind, i);
+		for (i = 5; i < argc; i++) {
+			char *e = strchr(argv[i], '=');
+			int k;
+			if (!e) continue;
+			*e = 0;
+			k = cs_param_index(kind, argv[i]);
+			if (k < 0) { fprintf(stderr, "no parameter %s\n", argv[i]); return 2; }
+			v[k] = (float)atof(e + 1);
+		}
+		cs_set_params(c, v);
+		if (getenv("BENCH")) {
+			int n = atoi(getenv("BENCH")), r;
+			double t0 = now();
+			for (r = 0; r < n; r++) {
+				cs_begin_frame_size(c, src, w, h, w, ow, oh, 0);
+				cs_render_rows(c, bd, 0, oh, dst, ow, &fmt);
+			}
+			fprintf(stderr, "%.3f ms/frame, %.1f ns/pixel\n", (now() - t0) / n, (now() - t0) * 1e6 / n / ((double)ow * oh));
+		}
+		if (cs_begin_frame_size(c, src, w, h, w, ow, oh, 0)) return 1;
+		for (b = 0; b < 3; b++) {
+			int y0 = oh * b / 3, y1 = oh * (b + 1) / 3;
+			if (cs_render_rows(c, bd, y0, y1, dst + (size_t)y0 * ow, ow, &fmt)) return 1;
+		}
+		cs_band_destroy(bd);
+		cs_destroy(c);
+	} else if (!strcmp(argv[1], "crt")) {
 		float v[CRTS_NPARAMS];
 		crts_ctx *c = crts_create();
 		for (i = 0; i < CRTS_NPARAMS; i++) v[i] = crts_params[i].def;

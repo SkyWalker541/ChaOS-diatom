@@ -1,6 +1,6 @@
 #!/bin/sh
-# crt-lottes-fast, lcd3x and res-independent-scanlines (ChaOS): the CPU ports (othc) against the GLSL
-# drawn by Mesa (glref), every pixel within one level.
+# Every CPU shader but PT (ChaOS): the ports (othc) against the GLSL drawn by
+# Mesa (glref), every pixel within one level.
 #
 # The GLSL is libretro glsl-shaders' (GLSL=path to that checkout), drawn at
 # highp: its mediump sizes, kept at half precision by Mesa, slide the
@@ -20,14 +20,32 @@ hp "$G/handheld/shaders/lcd3x.glsl" "$T/lcd.glsl"
 hp "$G/scanlines/shaders/res-independent-scanlines.glsl" "$T/scan0.glsl"
 sed 's/(gl_FragCoord.y \* OutSize.w)/((OutputSize.y - gl_FragCoord.y) * OutSize.w)/' "$T/scan0.glsl" > "$T/scan.glsl"
 grep -q 'OutputSize.y - gl_FragCoord.y' "$T/scan.glsl"
+# The six since 2026-12-26, from the GLSL kept beside each: two of them push
+# the coordinate on by a ten-thousandth, for a GPU's rounding, which the CPU
+# has no need of (a tenth of a screen pixel at the far side)
+near() { sed 's/TexCoord.xy\*1.0001/TexCoord.xy/; s/TexCoord \* 1.0001/TexCoord/' "$T/$1" > "$T/$2"; }
+S=../../shaders
+hp $S/zfast/zfast_crt.glsl "$T/z.glsl"; near z.glsl zfast.glsl
+hp $S/lcd1x/lcd1x.glsl "$T/l.glsl"; near l.glsl lcd1x.glsl
+hp $S/easymode/crt-easymode.glsl "$T/easymode.glsl"
+hp $S/dot/dot.glsl "$T/dot.glsl"
+hp $S/mmpx/mmpx.glsl "$T/smooth.glsl"
+hp $S/sharp/sharp-bilinear-simple.glsl "$T/sharp.glsl"
 fail=0
 run() {
 	k=$1 f=$2 s=$3; shift 3
+	case $k in zfast|sharp) export LINEAR=1 ;; *) unset LINEAR ;; esac   # as their presets
 	./glref "$T/$k.glsl" "$f.ppm" "$s" 0 "$T/r.ppm" "$@" > /dev/null 2>&1
 	./othc "$k" "$f.ppm" "$s" "$T/c.ppm" "$@"
 	r=$(python3 compare.py "$T/r.ppm" "$T/c.ppm")
 	echo "$k $f x$s $*: $r"
-	echo "$r" | grep -q "within 1 level 100.00%" || ok_ties "$r" || fail=1
+	case $k in
+	# where mask and scanline are brightest a GPU's 8-bit bilinear is a level
+	# off the CPU's, times 1.25: two levels, in one pixel in five thousand
+	zfast) echo "$r" | sed -n 's/.*within 1 level *\([0-9.]*\)%.*max diff \([0-9]*\).*/\1 \2/p' |
+		awk '{ exit !($1 >= 99.95 && $2 <= 2) }' || fail=1 ;;
+	*) echo "$r" | grep -q "within 1 level 100.00%" || ok_ties "$r" || fail=1 ;;
+	esac
 }
 # At a size that is no whole-number scale, a screen pixel's centre can fall
 # exactly on the line between two game pixels (426.5 * 160 / 853 is 80), and
@@ -63,4 +81,21 @@ for f in gb gbc gba; do
 		run crt $f $sz
 	done
 done
-[ $fail = 0 ] && echo "ok: crt-lottes-fast, lcd3x and the scanlines match the GLSL" || { echo "FAIL"; exit 1; }
+for f in gb gbc gba; do
+	for sz in 3 4 5 1024x768 853x768 1001x701; do
+		run zfast $f $sz
+		run easymode $f $sz
+		run lcd1x $f $sz
+		run sharp $f $sz
+	done
+	run zfast $f 4 MASK_DARK=0.5 BLURSCALEX=0.2 LOWLUMSCAN=8 HILUMSCAN=20 BRIGHTBOOST=1
+	run easymode $f 4 MASK_STRENGTH=0.6 GAMMA_OUTPUT=2.4 SHARPNESS_H=1
+	run easymode $f 3 SCANLINE_STRENGTH=0.4 SHARPNESS_V=0 BRIGHT_BOOST=1
+	run lcd1x $f 5 BRIGHTEN_SCANLINES=4 BRIGHTEN_LCD=1
+	# Dot at whole numbers only, as it is drawn (the last step is PT's);
+	# Smooth where the GLSL's nearest pixel is the only answer
+	for s in 3 4 5; do run dot $f $s; done
+	run dot $f 4 gamma=1 blend=0.2
+	for s in 2 4 6; do run smooth $f $s; done
+done
+[ $fail = 0 ] && echo "ok: every CPU shader matches the GLSL" || { echo "FAIL"; exit 1; }

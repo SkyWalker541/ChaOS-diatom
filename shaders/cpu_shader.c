@@ -3,7 +3,13 @@
 #include "crts.h"
 #include "lcd3x.h"
 #include "scanlines.h"
+#include "zfast.h"
+#include "easymode.h"
+#include "lcd1x.h"
+#include "dot.h"
+#include "mmpx.h"
 
+#include <math.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -43,7 +49,14 @@ struct cs_ctx {
 	crts_ctx  *crt;
 	lcd3x_ctx *lcd;
 	scan_ctx  *scan;
-	/* PT scaled from Integer: 0 when drawn straight (a whole-number scale) */
+	zf_ctx    *zf;
+	em_ctx    *em;
+	lcd1x_ctx *lcd1;
+	dot_ctx   *dot;
+	/* CS_SHARP and CS_SMOOTH: the game's frame; pw x ph is it, or twice it */
+	const uint32_t *src;
+	size_t     src_pitch;
+	/* PT (and Dot) scaled from Integer: 0 when drawn straight (a whole-number scale) */
 	int     pre, pw, ph, ow, oh, w, h;
 	cs_tap *tx, *ty;
 #ifdef CS_NEON
@@ -60,6 +73,14 @@ struct cs_ctx {
 struct cs_band {
 	pt_band   *pt;
 	crts_band *crt;
+	zf_band   *zf;
+	em_band   *em;
+	dot_band  *dot;
+	uint32_t  *lines[2];     /* CS_SHARP, CS_SMOOTH: two game lines, made ready to scale */
+	int        at[2];        /* which, or -1 */
+	size_t     lines_n;
+	uint32_t  *shown;        /* and one screen row, drawn again while it is the same */
+	size_t     shown_n;
 	uint32_t  *scratch;      /* PT's Integer rows this band scales from */
 	size_t     scratch_n;
 	uint32_t  *line;         /* two of them blended, one screen row's worth */
@@ -194,6 +215,20 @@ static void cs_stretch_row(const cs_ctx *c, uint32_t *restrict o, const uint32_t
 	}
 }
 
+/* PT's or Dot's frame begun, and its rows, at a whole-number scale */
+static int cs_whole_begin(cs_ctx *c, const uint32_t *src, int w, int h, size_t pitch, int s, unsigned frame)
+{
+	return c->kind == CS_DOT ? dot_begin(c->dot, src, w, h, pitch, s)
+	                         : pt_begin_frame(c->pt, src, w, h, pitch, s, frame);
+}
+
+static int cs_whole_rows(const cs_ctx *c, cs_band *b, int y0, int y1, uint32_t *rows, size_t pitch,
+                         const pt_format *fmt)
+{
+	return c->kind == CS_DOT ? dot_rows(c->dot, b->dot, y0, y1, rows, pitch, fmt)
+	                         : pt_render_rows(c->pt, b->pt, y0, y1, rows, pitch, fmt);
+}
+
 /* PT's frame begun at the largest whole scale under ow x oh, and the taps
  * from it to ow x oh; 0 if that isn't wanted (a whole-number scale already,
  * or one under 1) */
@@ -220,7 +255,7 @@ static int cs_pt_pre(cs_ctx *c, const uint32_t *src, int w, int h, size_t pitch,
 #endif
 	}
 	*done = 1;
-	return pt_begin_frame(c->pt, src, w, h, pitch, s, frame);
+	return cs_whole_begin(c, src, w, h, pitch, s, frame);
 }
 
 /* rows y0..y1 of the screen, scaled from PT's Integer picture */
@@ -261,13 +296,13 @@ static int cs_pt_scaled_chunk(const cs_ctx *c, cs_band *b, int y0, int y1,
 
 		if (a0 > r0) {
 			pthread_mutex_lock(&edge);
-			bad |= pt_render_rows(c->pt, b->pt, r0, a0, b->scratch, pw, &mid);
+			bad |= cs_whole_rows(c, b, r0, a0, b->scratch, pw, &mid);
 			pthread_mutex_unlock(&edge);
 		}
-		if (a1 > a0) bad |= pt_render_rows(c->pt, b->pt, a0, a1, b->scratch + (size_t)(a0 - r0) * pw, pw, &mid);
+		if (a1 > a0) bad |= cs_whole_rows(c, b, a0, a1, b->scratch + (size_t)(a0 - r0) * pw, pw, &mid);
 		if (r1 > a1) {
 			pthread_mutex_lock(&edge);
-			bad |= pt_render_rows(c->pt, b->pt, a1, r1, b->scratch + (size_t)(a1 - r0) * pw, pw, &mid);
+			bad |= cs_whole_rows(c, b, a1, r1, b->scratch + (size_t)(a1 - r0) * pw, pw, &mid);
 			pthread_mutex_unlock(&edge);
 		}
 		if (bad) return -1;
@@ -317,6 +352,119 @@ static int cs_pt_scaled_rows(const cs_ctx *c, cs_band *b, int y0, int y1,
 	return 0;
 }
 
+/* CS_SHARP and CS_SMOOTH: a picture scaled as sharp-bilinear-simple.glsl does
+ * (shaders/sharp; rsn8887, after Themaister, public domain): each pixel a
+ * whole number of the screen's wide and high, and the last step bilinear, so
+ * at any size the pixels are even, with only a thin soft edge between them.
+ * CS_SHARP's picture is the game's own frame, CS_SMOOTH's is MMPX's, twice
+ * its size. At a whole-number scale both come out exact. */
+static void cs_sharp_taps(cs_tap *t, int n, int m)
+{
+	const double s = n / m > 1 ? n / m : 1, range = 0.5 - 0.5 / s;
+	int i;
+
+	for (i = 0; i < n; i++) {
+		double u = ((double)i + 0.5) * m / n, k = floor(u), d = u - k - 0.5, at, f;
+
+		at = k + (d - (d < -range ? -range : d > range ? range : d)) * s;
+		k = floor(at);
+		f = floor((at - k) * 256.0 + 0.5);
+		if (f > 255.0) { k += 1.0; f = 0.0; }
+		if (k < 0.0) { k = 0.0; f = 0.0; }
+		if (k >= m - 1) { k = m - 1; f = 0.0; }
+		t[i].i = (int)k;
+		t[i].f = (unsigned)f;
+	}
+}
+
+static int cs_sharp_begin(cs_ctx *c, const uint32_t *src, int w, int h, size_t pitch, int ow, int oh)
+{
+	const int k = c->kind == CS_SMOOTH ? 2 : 1;
+
+	if (w <= 0 || h <= 0 || ow < 1 || oh < 1) { c->src = NULL; return -1; }
+	if (c->w != w || c->h != h || c->ow != ow || c->oh != oh) {
+		c->src = NULL;
+		c->w = 0;
+		free(c->tx); free(c->ty);
+		c->tx = malloc(sizeof *c->tx * (size_t)ow);
+		c->ty = malloc(sizeof *c->ty * (size_t)oh);
+#ifdef CS_NEON
+		free(c->tq); c->tq = NULL; c->nq = 0;
+#endif
+		if (!c->tx || !c->ty) return -1;
+		c->w = w; c->h = h; c->pw = w * k; c->ph = h * k; c->ow = ow; c->oh = oh;
+		cs_sharp_taps(c->tx, ow, c->pw);
+		cs_sharp_taps(c->ty, oh, c->ph);
+#ifdef CS_NEON
+		c->tq = cs_quads(c->tx, ow, c->pw, &c->nq);
+#endif
+	}
+	c->src = src;
+	c->src_pitch = pitch;
+	return 0;
+}
+
+static int cs_room(uint32_t **p, size_t *have, size_t need)
+{
+	uint32_t *more;
+
+	if (need <= *have) return 0;
+	if (!(more = realloc(*p, sizeof *more * need))) return -1;
+	*p = more;
+	*have = need;
+	return 0;
+}
+
+/* Row i of the picture that is scaled */
+static const uint32_t *cs_sharp_line(const cs_ctx *c, cs_band *b, int i)
+{
+	const int two = c->kind == CS_SMOOTH, y = two ? i >> 1 : i, k = y & 1;
+	const size_t row = (size_t)c->pw + CS_PAD;
+
+	if (b->at[k] != y) {
+		b->at[k] = y;
+		if (two) mmpx_line(c->src, c->w, c->h, c->src_pitch, y, b->lines[k], b->lines[k] + row);
+		else     memcpy(b->lines[k], c->src + (size_t)y * c->src_pitch, sizeof *b->lines[k] * (size_t)c->w);
+	}
+	return b->lines[k] + (two && (i & 1) ? row : 0);
+}
+
+static int cs_sharp_rows(const cs_ctx *c, cs_band *b, int y0, int y1,
+                         uint32_t *rows, size_t pitch, const pt_format *fmt)
+{
+	const size_t row = (size_t)c->pw + CS_PAD, two = c->kind == CS_SMOOTH ? 2 : 1;
+	cs_tap was = { -1, 0 };
+	int y;
+
+	if (!c->src) return -1;
+	if (y0 < 0) { rows += (size_t)(-y0) * pitch; y0 = 0; }
+	if (y1 > c->oh) y1 = c->oh;
+	if (row * two > b->lines_n) {
+		size_t a = b->lines_n, d = b->lines_n;
+
+		if (cs_room(&b->lines[0], &a, row * two) || cs_room(&b->lines[1], &d, row * two)) return -1;
+		b->lines_n = row * two;
+	}
+	if (cs_room(&b->line, &b->line_n, row) || cs_room(&b->shown, &b->shown_n, (size_t)c->ow)) return -1;
+	b->at[0] = b->at[1] = -1;       /* another frame's */
+	for (y = y0; y < y1; y++) {
+		const cs_tap t = c->ty[y];
+
+		if (t.i != was.i || t.f != was.f) {
+			const uint32_t *l = cs_sharp_line(c, b, t.i);
+
+			if (t.f) {
+				cs_blend_rows(b->line, l, cs_sharp_line(c, b, t.i + 1), c->pw, t.f);
+				l = b->line;
+			}
+			cs_stretch_row(c, b->shown, l, fmt);
+			was = t;
+		}
+		memcpy(rows + (size_t)(y - y0) * pitch, b->shown, sizeof *rows * (size_t)c->ow);
+	}
+	return 0;
+}
+
 const char *cs_name(int kind)
 {
 	switch (kind) {
@@ -324,6 +472,12 @@ const char *cs_name(int kind)
 	case CS_CRT: return "crt-lottes-fast";
 	case CS_LCD: return "lcd3x";
 	case CS_SCAN: return "Scanlines";
+	case CS_ZFAST: return "zfast-crt";
+	case CS_EASY: return "crt-easymode";
+	case CS_LCD1X: return "lcd1x";
+	case CS_DOT: return "Dot";
+	case CS_SMOOTH: return "Smooth (MMPX)";
+	case CS_SHARP: return "Sharp Pixels";
 	}
 	return NULL;
 }
@@ -335,6 +489,10 @@ int cs_nparams(int kind)
 	case CS_CRT: return CRTS_NPARAMS;
 	case CS_LCD: return LCD3X_NPARAMS;
 	case CS_SCAN: return SCAN_NPARAMS;
+	case CS_ZFAST: return ZF_NPARAMS;
+	case CS_EASY: return EM_NPARAMS;
+	case CS_LCD1X: return LCD1X_NPARAMS;
+	case CS_DOT: return DOT_NPARAMS;
 	}
 	return 0;
 }
@@ -347,6 +505,10 @@ const char *cs_param_name(int kind, int i)
 	case CS_CRT: return crts_params[i].name;
 	case CS_LCD: return lcd3x_params[i].name;
 	case CS_SCAN: return scan_params[i].name;
+	case CS_ZFAST: return zf_params[i].name;
+	case CS_EASY: return em_params[i].name;
+	case CS_LCD1X: return lcd1x_params[i].name;
+	case CS_DOT: return dot_params[i].name;
 	}
 	return NULL;
 }
@@ -359,18 +521,26 @@ float cs_param_def(int kind, int i)
 	case CS_CRT: return crts_params[i].def;
 	case CS_LCD: return lcd3x_params[i].def;
 	case CS_SCAN: return scan_params[i].def;
+	case CS_ZFAST: return zf_params[i].def;
+	case CS_EASY: return em_params[i].def;
+	case CS_LCD1X: return lcd1x_params[i].def;
+	case CS_DOT: return dot_params[i].def;
 	}
 	return 0.0f;
 }
 
 int cs_param_index(int kind, const char *name)
 {
+	int i;
+
 	switch (kind) {
 	case CS_PT:  return pt_param_index(name);
 	case CS_CRT: return crts_param_index(name);
 	case CS_LCD: return lcd3x_param_index(name);
 	case CS_SCAN: return scan_param_index(name);
 	}
+	for (i = 0; i < cs_nparams(kind); i++)
+		if (!strcmp(cs_param_name(kind, i), name)) return i;
 	return -1;
 }
 
@@ -384,6 +554,11 @@ cs_ctx *cs_create(int kind)
 	case CS_CRT: c->crt = crts_create(); if (c->crt) return c; break;
 	case CS_LCD: c->lcd = lcd3x_create(); if (c->lcd) return c; break;
 	case CS_SCAN: c->scan = scan_create(); if (c->scan) return c; break;
+	case CS_ZFAST: c->zf = zf_create(); if (c->zf) return c; break;
+	case CS_EASY: c->em = em_create(); if (c->em) return c; break;
+	case CS_LCD1X: c->lcd1 = lcd1x_create(); if (c->lcd1) return c; break;
+	case CS_DOT: c->dot = dot_create(); if (c->dot) return c; break;
+	case CS_SMOOTH: case CS_SHARP: return c;
 	}
 	free(c);
 	return NULL;
@@ -401,6 +576,10 @@ void cs_destroy(cs_ctx *c)
 	crts_destroy(c->crt);
 	lcd3x_destroy(c->lcd);
 	scan_destroy(c->scan);
+	zf_destroy(c->zf);
+	em_destroy(c->em);
+	lcd1x_destroy(c->lcd1);
+	dot_destroy(c->dot);
 	free(c);
 }
 
@@ -423,6 +602,10 @@ void cs_set_params(cs_ctx *c, const float *v)
 	case CS_CRT: crts_set_params(c->crt, v); break;
 	case CS_LCD: lcd3x_set_params(c->lcd, v); break;
 	case CS_SCAN: scan_set_params(c->scan, v); break;
+	case CS_ZFAST: zf_set_params(c->zf, v); break;
+	case CS_EASY: em_set_params(c->em, v); break;
+	case CS_LCD1X: lcd1x_set_params(c->lcd1, v); break;
+	case CS_DOT: dot_set_params(c->dot, v); break;
 	}
 }
 
@@ -435,7 +618,8 @@ int cs_begin_frame(cs_ctx *c, const uint32_t *src, int w, int h, size_t src_pitc
 	case CS_LCD: return lcd3x_begin_frame(c->lcd, src, w, h, src_pitch, scale);
 	case CS_SCAN: return scan_begin_frame(c->scan, src, w, h, src_pitch, scale);
 	}
-	return -1;
+	if (w < 1 || h < 1 || scale < 1) return -1;
+	return cs_begin_frame_size(c, src, w, h, src_pitch, w * scale, h * scale, frame);
 }
 
 int cs_begin_frame_size(cs_ctx *c, const uint32_t *src, int w, int h,
@@ -452,6 +636,18 @@ int cs_begin_frame_size(cs_ctx *c, const uint32_t *src, int w, int h,
 	case CS_CRT: return crts_begin_frame_size(c->crt, src, w, h, src_pitch, ow, oh);
 	case CS_LCD: return lcd3x_begin_frame_size(c->lcd, src, w, h, src_pitch, ow, oh);
 	case CS_SCAN: return scan_begin_frame_size(c->scan, src, w, h, src_pitch, ow, oh);
+	case CS_ZFAST: return zf_begin(c->zf, src, w, h, src_pitch, ow, oh);
+	case CS_EASY: return em_begin(c->em, src, w, h, src_pitch, ow, oh);
+	case CS_LCD1X: return lcd1x_begin(c->lcd1, src, w, h, src_pitch, ow, oh);
+	case CS_DOT: {
+		int pre, r;
+
+		/* smaller than the game: no dot fits, and no handheld is */
+		if (w <= 0 || h <= 0 || ow < w || oh < h) return -1;
+		r = cs_pt_pre(c, src, w, h, src_pitch, ow, oh, frame, &pre);
+		return pre ? r : dot_begin(c->dot, src, w, h, src_pitch, ow / w);
+	}
+	case CS_SMOOTH: case CS_SHARP: return cs_sharp_begin(c, src, w, h, src_pitch, ow, oh);
 	}
 	return -1;
 }
@@ -466,6 +662,12 @@ void cs_band_destroy(cs_band *b)
 	if (!b) return;
 	pt_band_destroy(b->pt);
 	crts_band_destroy(b->crt);
+	zf_band_destroy(b->zf);
+	em_band_destroy(b->em);
+	dot_band_destroy(b->dot);
+	free(b->lines[0]);
+	free(b->lines[1]);
+	free(b->shown);
 	free(b->scratch);
 	free(b->line);
 	free(b);
@@ -486,6 +688,20 @@ int cs_render_rows(const cs_ctx *c, cs_band *b, int y0, int y1,
 		return lcd3x_render_rows(c->lcd, y0, y1, rows, pitch, fmt);
 	case CS_SCAN:
 		return scan_render_rows(c->scan, y0, y1, rows, pitch, fmt);
+	case CS_ZFAST:
+		if (!b->zf && !(b->zf = zf_band_create())) return -1;
+		return zf_rows(c->zf, b->zf, y0, y1, rows, pitch, fmt);
+	case CS_EASY:
+		if (!b->em && !(b->em = em_band_create())) return -1;
+		return em_rows(c->em, b->em, y0, y1, rows, pitch, fmt);
+	case CS_LCD1X:
+		return lcd1x_rows(c->lcd1, y0, y1, rows, pitch, fmt);
+	case CS_DOT:
+		if (!b->dot && !(b->dot = dot_band_create())) return -1;
+		if (c->pre) return cs_pt_scaled_rows(c, b, y0, y1, rows, pitch, fmt);
+		return dot_rows(c->dot, b->dot, y0, y1, rows, pitch, fmt);
+	case CS_SMOOTH: case CS_SHARP:
+		return cs_sharp_rows(c, b, y0, y1, rows, pitch, fmt);
 	}
 	return -1;
 }
