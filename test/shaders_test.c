@@ -9,6 +9,7 @@
  *   - black is black, at every setting;
  *   - Sharp Pixels at a whole-number scale is the game's own pixels, and
  *     Smooth there has no color the game's picture hasn't;
+ *   - an interlaced game has a scanline for two of its lines, not for each;
  *   - each console takes the styles for its screen, and no others.
  *
  * "threads" draws in three at once, for the thread checker; "hashes" prints
@@ -147,7 +148,7 @@ next:
 	if (!strcmp(mode, "threads")) { puts("ok: no race between a shader's bands"); return 0; }
 
 	/* black, at every setting's least and most, and white never past the end */
-	for (kind = CS_SMOOTH; kind < CS_KINDS; kind++) {
+	for (kind = CS_SOFT; kind < CS_KINDS; kind++) {
 		static uint32_t in[24 * 24], out[96 * 96];
 		int p, s;
 		for (p = -1; p < cs_nparams(kind); p++)
@@ -196,12 +197,32 @@ next:
 		cs_destroy(a); cs_destroy(m);
 	}
 
+	/* dark bands down a grey screen: one a line at 224, one for two at 448 */
+	for (kind = CS_SOFT; kind <= CS_BRIGHT; kind++)
+		for (i = 224; i <= 448; i += 224) {
+			static uint32_t in[8 * 448], out[8 * 1344];
+			cs_ctx *c = make(kind);
+			int dips = 0;
+
+			for (y = 0; y < 8 * 448; y++) in[y] = 0x606060;
+			cs_begin_frame_size(c, in, 8, i, 8, 8, 1344, 0);
+			cs_render_rows(c, used[0], 0, 1344, out, 8, &FMT[0]);
+			for (y = 1; y < 1343; y++) {
+				int up = y - 1, dn = y + 1;
+				while (dn < 1343 && out[dn * 8] == out[y * 8]) dn++;
+				dips += out[y * 8] < out[up * 8] && out[y * 8] < out[dn * 8];
+			}
+			CK(dips >= 222 && dips <= 225, "%s has %d scanlines for %d lines", cs_name(kind), dips, i);
+			cs_destroy(c);
+		}
+
 	/* each console's styles */
 	{
 		static const char *const TVS[] = { "nes", "sms", "md", "pce", "sfc", "ps" };
 		static const char *const PTS[] = { "gb", "gbc", "gba" }, *const LCDS[] = { "gg", "ngp", "ngpc" };
 		static const struct { const char *style; int kind, tv, lcd; } ST[] = {
-			{ "scanlines", CS_SCAN, 1, 0 }, 			{ "smooth", CS_SMOOTH, 1, 0 }, { "lcd3x", CS_LCD, 0, 1 }, { "zfast", 0, 0, 0 },
+			{ "scanlines", CS_SCAN, 1, 0 }, 			{ "smooth", CS_SMOOTH, 1, 0 }, { "lcd3x", CS_LCD, 0, 1 }, { "lcdgrid", CS_GRID, 0, 1 }, { "softcrt", CS_SOFT, 1, 0 }, { "brightcrt", CS_BRIGHT, 1, 0 },
+			
 			{ "dot", CS_DOT, 0, 1 }, { "sharp", CS_SHARP, 1, 1 }, { "crt", 0, 0, 0 }, { "pt", 0, 0, 0 },
 			{ "nonsense", 0, 0, 0 },
 		};

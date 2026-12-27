@@ -10,6 +10,10 @@
 
 typedef struct { const char *name; float def, min, max, step; } sh_param;
 
+/* A game taller than this is interlaced, two of its lines a scanline
+ * (crts.c's CRTS_FIELD_MAX, which says why) */
+#define SH_FIELD_MAX 300
+
 /* 0..255, rounded; what is past either end stops there */
 static inline uint32_t sh_u8(float v)
 {

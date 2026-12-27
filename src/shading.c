@@ -8,8 +8,8 @@
  *
  * and may have another instead, by `style =` in its settings, of those made
  * for its kind of screen (STYLES, below): a television's scanlines
- * (shaders/scan, a tenth of crt-lottes-fast's cost) or smooth; a handheld's
- * lcd3x or dot; and sharp for them all.
+ * (shaders/scan, a tenth of crt-lottes-fast's cost), softcrt, brightcrt or smooth; a handheld's
+ * lcd3x, lcdgrid or dot; and sharp for them all.
  *
  * The launcher decides. Before each RUN it sends SETSHADER with a small file
  * of the settings for that game's console, written from its Shaders menu:
@@ -171,8 +171,11 @@ static int cfg_path(char *out, size_t cap)
 enum { TV = 1, LCD = 2 };
 static const struct { const char *style; int kind, screens; } STYLES[] = {
 	{ "scanlines", CS_SCAN,   TV },
+	{ "softcrt",   CS_SOFT,   TV },
+	{ "brightcrt", CS_BRIGHT, TV },
 	{ "smooth",    CS_SMOOTH, TV },
 	{ "lcd3x",     CS_LCD,    LCD },
+	{ "lcdgrid",   CS_GRID,   LCD },
 	{ "dot",       CS_DOT,    LCD },
 	{ "sharp",     CS_SHARP,  TV | LCD },
 };
