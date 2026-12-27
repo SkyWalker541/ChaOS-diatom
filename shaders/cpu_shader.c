@@ -3,9 +3,6 @@
 #include "crts.h"
 #include "lcd3x.h"
 #include "scanlines.h"
-#include "zfast.h"
-#include "easymode.h"
-#include "lcd1x.h"
 #include "dot.h"
 #include "mmpx.h"
 
@@ -49,9 +46,6 @@ struct cs_ctx {
 	crts_ctx  *crt;
 	lcd3x_ctx *lcd;
 	scan_ctx  *scan;
-	zf_ctx    *zf;
-	em_ctx    *em;
-	lcd1x_ctx *lcd1;
 	dot_ctx   *dot;
 	/* CS_SHARP and CS_SMOOTH: the game's frame; pw x ph is it, or twice it */
 	const uint32_t *src;
@@ -73,8 +67,6 @@ struct cs_ctx {
 struct cs_band {
 	pt_band   *pt;
 	crts_band *crt;
-	zf_band   *zf;
-	em_band   *em;
 	dot_band  *dot;
 	uint32_t  *lines[2];     /* CS_SHARP, CS_SMOOTH: two game lines, made ready to scale */
 	int        at[2];        /* which, or -1 */
@@ -143,8 +135,9 @@ static void cs_blend_rows(uint32_t *restrict o, const uint32_t *restrict a,
 
 #ifdef CS_NEON
 /* Four screen pixels: the first sample they read, and the bytes of the eight
- * from it that are each one's first and next. PT is only ever scaled up, so
- * four pixels in a row read at most five samples. */
+ * from it that are each one's first and next. Scaled
+ * up, four pixels in a row read at most five samples; scaled down (CS_SHARP and
+ * CS_SMOOTH can be) they may read more, and the C does it all. */
 struct cs_quad { uint8x16_t p, q, f; int base; };
 
 static struct cs_quad *cs_quads(const cs_tap *t, int n, int m, int *nq)
@@ -472,9 +465,6 @@ const char *cs_name(int kind)
 	case CS_CRT: return "crt-lottes-fast";
 	case CS_LCD: return "lcd3x";
 	case CS_SCAN: return "Scanlines";
-	case CS_ZFAST: return "zfast-crt";
-	case CS_EASY: return "crt-easymode";
-	case CS_LCD1X: return "lcd1x";
 	case CS_DOT: return "Dot";
 	case CS_SMOOTH: return "Smooth (MMPX)";
 	case CS_SHARP: return "Sharp Pixels";
@@ -489,9 +479,6 @@ int cs_nparams(int kind)
 	case CS_CRT: return CRTS_NPARAMS;
 	case CS_LCD: return LCD3X_NPARAMS;
 	case CS_SCAN: return SCAN_NPARAMS;
-	case CS_ZFAST: return ZF_NPARAMS;
-	case CS_EASY: return EM_NPARAMS;
-	case CS_LCD1X: return LCD1X_NPARAMS;
 	case CS_DOT: return DOT_NPARAMS;
 	}
 	return 0;
@@ -505,9 +492,6 @@ const char *cs_param_name(int kind, int i)
 	case CS_CRT: return crts_params[i].name;
 	case CS_LCD: return lcd3x_params[i].name;
 	case CS_SCAN: return scan_params[i].name;
-	case CS_ZFAST: return zf_params[i].name;
-	case CS_EASY: return em_params[i].name;
-	case CS_LCD1X: return lcd1x_params[i].name;
 	case CS_DOT: return dot_params[i].name;
 	}
 	return NULL;
@@ -521,9 +505,6 @@ float cs_param_def(int kind, int i)
 	case CS_CRT: return crts_params[i].def;
 	case CS_LCD: return lcd3x_params[i].def;
 	case CS_SCAN: return scan_params[i].def;
-	case CS_ZFAST: return zf_params[i].def;
-	case CS_EASY: return em_params[i].def;
-	case CS_LCD1X: return lcd1x_params[i].def;
 	case CS_DOT: return dot_params[i].def;
 	}
 	return 0.0f;
@@ -554,9 +535,6 @@ cs_ctx *cs_create(int kind)
 	case CS_CRT: c->crt = crts_create(); if (c->crt) return c; break;
 	case CS_LCD: c->lcd = lcd3x_create(); if (c->lcd) return c; break;
 	case CS_SCAN: c->scan = scan_create(); if (c->scan) return c; break;
-	case CS_ZFAST: c->zf = zf_create(); if (c->zf) return c; break;
-	case CS_EASY: c->em = em_create(); if (c->em) return c; break;
-	case CS_LCD1X: c->lcd1 = lcd1x_create(); if (c->lcd1) return c; break;
 	case CS_DOT: c->dot = dot_create(); if (c->dot) return c; break;
 	case CS_SMOOTH: case CS_SHARP: return c;
 	}
@@ -576,9 +554,6 @@ void cs_destroy(cs_ctx *c)
 	crts_destroy(c->crt);
 	lcd3x_destroy(c->lcd);
 	scan_destroy(c->scan);
-	zf_destroy(c->zf);
-	em_destroy(c->em);
-	lcd1x_destroy(c->lcd1);
 	dot_destroy(c->dot);
 	free(c);
 }
@@ -602,9 +577,6 @@ void cs_set_params(cs_ctx *c, const float *v)
 	case CS_CRT: crts_set_params(c->crt, v); break;
 	case CS_LCD: lcd3x_set_params(c->lcd, v); break;
 	case CS_SCAN: scan_set_params(c->scan, v); break;
-	case CS_ZFAST: zf_set_params(c->zf, v); break;
-	case CS_EASY: em_set_params(c->em, v); break;
-	case CS_LCD1X: lcd1x_set_params(c->lcd1, v); break;
 	case CS_DOT: dot_set_params(c->dot, v); break;
 	}
 }
@@ -636,9 +608,6 @@ int cs_begin_frame_size(cs_ctx *c, const uint32_t *src, int w, int h,
 	case CS_CRT: return crts_begin_frame_size(c->crt, src, w, h, src_pitch, ow, oh);
 	case CS_LCD: return lcd3x_begin_frame_size(c->lcd, src, w, h, src_pitch, ow, oh);
 	case CS_SCAN: return scan_begin_frame_size(c->scan, src, w, h, src_pitch, ow, oh);
-	case CS_ZFAST: return zf_begin(c->zf, src, w, h, src_pitch, ow, oh);
-	case CS_EASY: return em_begin(c->em, src, w, h, src_pitch, ow, oh);
-	case CS_LCD1X: return lcd1x_begin(c->lcd1, src, w, h, src_pitch, ow, oh);
 	case CS_DOT: {
 		int pre, r;
 
@@ -662,8 +631,6 @@ void cs_band_destroy(cs_band *b)
 	if (!b) return;
 	pt_band_destroy(b->pt);
 	crts_band_destroy(b->crt);
-	zf_band_destroy(b->zf);
-	em_band_destroy(b->em);
 	dot_band_destroy(b->dot);
 	free(b->lines[0]);
 	free(b->lines[1]);
@@ -688,14 +655,6 @@ int cs_render_rows(const cs_ctx *c, cs_band *b, int y0, int y1,
 		return lcd3x_render_rows(c->lcd, y0, y1, rows, pitch, fmt);
 	case CS_SCAN:
 		return scan_render_rows(c->scan, y0, y1, rows, pitch, fmt);
-	case CS_ZFAST:
-		if (!b->zf && !(b->zf = zf_band_create())) return -1;
-		return zf_rows(c->zf, b->zf, y0, y1, rows, pitch, fmt);
-	case CS_EASY:
-		if (!b->em && !(b->em = em_band_create())) return -1;
-		return em_rows(c->em, b->em, y0, y1, rows, pitch, fmt);
-	case CS_LCD1X:
-		return lcd1x_rows(c->lcd1, y0, y1, rows, pitch, fmt);
 	case CS_DOT:
 		if (!b->dot && !(b->dot = dot_band_create())) return -1;
 		if (c->pre) return cs_pt_scaled_rows(c, b, y0, y1, rows, pitch, fmt);

@@ -42,8 +42,7 @@ static unsigned  g_cost_n;
 
 _Static_assert((int)DIATOM_SHADER_PT == CS_PT && (int)DIATOM_SHADER_CRT == CS_CRT &&
                (int)DIATOM_SHADER_LCD == CS_LCD && (int)DIATOM_SHADER_SCAN == CS_SCAN &&
-               (int)DIATOM_SHADER_ZFAST == CS_ZFAST && (int)DIATOM_SHADER_EASY == CS_EASY &&
-               (int)DIATOM_SHADER_SMOOTH == CS_SMOOTH && (int)DIATOM_SHADER_LCD1X == CS_LCD1X &&
+               (int)DIATOM_SHADER_SMOOTH == CS_SMOOTH &&
                (int)DIATOM_SHADER_DOT == CS_DOT && (int)DIATOM_SHADER_SHARP == CS_SHARP,
                "diatom_shader and cpu_shader.h agree");
 

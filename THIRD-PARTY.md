@@ -212,25 +212,5 @@ C to run on the CPU.
   > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   > SOFTWARE.
 
-## `shaders/zfast/`, `shaders/easymode/` and `shaders/lcd1x/` (added in the ChaOS fork)
-
-Three shaders under the **GNU General Public License**, ported from GLSL to C
-to run on the CPU. Their ports are changed versions of them, and stay under
-it, as each file's header says:
-
-- **zfast_crt_standard**, **Copyright (C) 2017 Greg Hogan (SoltanGris42)**,
-  **GPL version 2 or later**, from `crt/shaders/zfast_crt.glsl`.
-- **CRT Shader by EasyMode**, "**License: GPL**", from
-  `crt/shaders/crt-easymode.glsl`. It names no version, so any may be chosen
-  (GPL, section 14); the port is under version 3 or later.
-- **lcd1x**, "edited by jdgleaver" from Gigaherz's lcd3x, **GPL version 2 or
-  later**, from `handheld/shaders/lcd1x.glsl`.
-
-**What this means for the program.** Diatom's own files stay under MPL-2.0,
-which allows them to be combined with GPL code (MPL-2.0, section 3.3). The
-`diatom` program built with these three is distributed under the **GNU GPL,
-version 3 or later**, as ChaOS is, and its whole source goes with it. A build
-without `shaders/zfast`, `shaders/easymode` and `shaders/lcd1x` is as it was.
-
-The six originals are kept beside their ports, from libretro's glsl-shaders
+The three originals are kept beside their ports, from libretro's glsl-shaders
 (https://github.com/libretro/glsl-shaders, at `4e970d4`).

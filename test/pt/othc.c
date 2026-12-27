@@ -1,6 +1,6 @@
 /* The CPU ports of the shaders but PT, for comparing with glref.
  *
- *   othc crt|lcd|scan|zfast|easymode|lcd1x|dot|smooth|sharp in.ppm scale|WxH out.ppm [NAME=value ...]
+ *   othc crt|lcd|scan|dot|smooth|sharp in.ppm scale|WxH out.ppm [NAME=value ...]
  *
  * Draws in three bands, as the device does, to test the bands' seams too.
  */
@@ -35,7 +35,6 @@ int main(int argc, char **argv)
 
 	/* those since 2026-12-26, through the interface they are drawn by */
 	static const struct { const char *name; int kind; } more[] = {
-		{ "zfast", CS_ZFAST }, { "easymode", CS_EASY }, { "lcd1x", CS_LCD1X },
 		{ "dot", CS_DOT }, { "smooth", CS_SMOOTH }, { "sharp", CS_SHARP } };
 	int kind = 0;
 	for (i = 0; i < (int)(sizeof more / sizeof more[0]); i++)
