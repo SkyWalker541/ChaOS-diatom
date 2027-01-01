@@ -9,7 +9,7 @@
  * and may have another instead, by `style =` in its settings, of those made
  * for its kind of screen (STYLES, below): a television's scanlines
  * (shaders/scan, a tenth of crt-lottes-fast's cost), softcrt, brightcrt or smooth; a handheld's
- * lcd3x, lcdgrid or dot; and sharp for them all.
+ * lcd3x, lcdgrid, dot or reflective; and sharp for them all.
  *
  * The launcher decides. Before each RUN it sends SETSHADER with a small file
  * of the settings for that game's console, written from its Shaders menu:
@@ -47,6 +47,7 @@
 #include "pt_shader.h"
 #include "cpu_shader.h"
 #include "scanlines.h"
+#include "reflect.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -123,6 +124,8 @@ static void recommended(int con, int kind, float *p)
 	              p[PT_GRID_LINE_WIDTH] = 0.30f; break;
 	}
 	if (kind == CS_CRT) p[cs_param_index(CS_CRT, "CURVATURE")] = 0.0f;
+	/* a Game Boy Color's and a Game Boy Advance's keep their colors */
+	if (kind == CS_REFLECT) p[REFLECT_SCREEN] = con == CON_GB ? REFLECT_GALAXY : con == CON_NGP ? REFLECT_POCKET : con == CON_GBA ? REFLECT_RAINBOW : REFLECT_LIME;
 	/* the scanlines at the game's own height, one dark line a game row,
 	 * where the GLSL's default is a fixed 224 lines whatever the game */
 	if (kind == CS_SCAN) p[SCAN_AUTOSCALE] = 1.0f;
@@ -177,6 +180,7 @@ static const struct { const char *style; int kind, screens; } STYLES[] = {
 	{ "lcd3x",     CS_LCD,    LCD },
 	{ "lcdgrid",   CS_GRID,   LCD },
 	{ "dot",       CS_DOT,    LCD },
+	{ "reflective", CS_REFLECT, LCD },
 	{ "sharp",     CS_SHARP,  TV | LCD },
 };
 
@@ -262,6 +266,20 @@ static void core_options(int con, int kind, const float *p)
 	int sys = (int)(p[PT_GAME_SYSTEM] + 0.5f);
 	const char *cc, *blend;
 
+	/* Reflective LCD's colors are its own: a Game Boy's four greys, no other
+	 * color correction, and the ghosting such a screen has, as the screens it
+	 * is after are set up */
+	if (kind == CS_REFLECT) {
+		if (con != CON_GB && con != CON_GBC && con != CON_GBA) return;
+		diatom_options_set("mgba_color_correction", "OFF");
+		diatom_options_set("mgba_interframe_blending", "lcd_ghosting");
+		if (con == CON_GB) {
+			diatom_options_set("mgba_gb_colors", "Grayscale");
+			diatom_options_set("mgba_gb_colors_preset", "0");
+		}
+		printf("diatom: mGBA set for the shader: color correction OFF, interframe blending lcd_ghosting%s\n", con == CON_GB ? ", no colourization" : "");
+		return;
+	}
 	if (kind != CS_PT) return;     /* PT's alone (lcd3x leaves mGBA as it is) */
 	if (sys < 1 || sys > 4) sys = con == CON_GB ? 1 : con == CON_GBC ? 2 : 4;
 	switch (sys) {

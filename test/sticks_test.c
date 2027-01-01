@@ -59,7 +59,7 @@ int main(void)
 		int r[4] = { 2005, 2027, 2070, 2054 };
 
 		sticks_default(&c, 0, 2005);
-		r[0] = 2005 - 70;   /* under an eighth of 650 toward the right */
+		r[0] = 2005 - 50;   /* under 8% of 650 toward the right */
 		CHECK(stick_value(&c, r) == 0, "a stick inside the dead zone moved");
 		r[0] = 2005 - 200;
 		CHECK(stick_value(&c, r) > 0, "a little to the right read as left or nothing");
@@ -71,19 +71,19 @@ int main(void)
 
 		CHECK(stick_value(&c, r) == 0, "an end at rest gave a direction");
 	}
-	if (fails) return 1;
 	{	/* how it feels: the lines, the numbers out of range, and the shape */
 		stick_feel f[2] = { STICK_FEEL_USUAL, STICK_FEEL_USUAL };
 		double a[2], b[2], c[2];
 		int i, last = -1;
 
-		CHECK(stick_feel_line("dl 30\n", f) && f[0].dead == 30 && f[1].dead == 12, "dl isn't the left's alone");
-		CHECK(stick_feel_line("fr 80", f) && f[1].full == 80 && f[0].full == 100, "fr isn't the right's alone");
-		CHECK(stick_feel_line("cr -4\n", f) && f[1].curve == -4 && !f[0].curve, "cr isn't the right's alone");
+		CHECK(stick_feel_line("dl 30\n", f) && f[0].dead == 30 && f[1].dead == 8, "dl isn't the left's alone");
+		CHECK(stick_feel_line("fr 80", f) && f[1].full == 80 && f[0].full == 97, "fr isn't the right's alone");
+		CHECK(stick_feel_line("cr -4\n", f) && f[1].curve == -4 && f[0].curve == 2, "cr isn't the right's alone");
 		CHECK(!stick_feel_line("lx 0 2834 2005 1272\n", f) && !stick_feel_line("# dl 20\n", f) && !stick_feel_line("", f) &&
 		      f[0].dead == 30, "another line was taken for how it feels");
-		CHECK(stick_feel_line("dl 90", f) && f[0].dead == 12 && stick_feel_line("fl 5", f) && f[0].full == 100 &&
-		      stick_feel_line("cl 99", f) && !f[0].curve, "a number out of range was kept");
+		CHECK(stick_feel_line("dl 90", f) && f[0].dead == 8 && stick_feel_line("fl 5", f) && f[0].full == 97 &&
+		      stick_feel_line("cl 99", f) && f[0].curve == 2, "a number out of range was kept");
+		f[0] = (stick_feel){ 12, 100, 0 };
 		for (i = 0; i < 360; i += 5) {
 			double w = i * 3.14159265 / 180;
 
@@ -98,7 +98,7 @@ int main(void)
 		stick_shape(&f[1], 0.81, 0, a); CHECK(a[0] == 0.81 / 0.81, "a full push point isn't all the way");
 		stick_shape(&f[1], 0.01, 0, a); CHECK(a[0] > 0, "with no dead zone, a little is nothing");
 		for (i = 0; i <= 100; i++) {
-			f[1] = (stick_feel){ 12, 95, 0 };  stick_shape(&f[1], i / 100.0, 0, a);
+			f[1] = (stick_feel){ 8, 97, 0 };  stick_shape(&f[1], i / 100.0, 0, a);
 			f[1].curve = 5;                    stick_shape(&f[1], i / 100.0, 0, b);
 			f[1].curve = -5;                   stick_shape(&f[1], i / 100.0, 0, c);
 			CHECK(b[0] <= a[0] && a[0] <= c[0], "Precise isn't under, or Quick isn't over");
@@ -109,6 +109,7 @@ int main(void)
 		stick_shape(&f[1], 1, 1, a); CHECK(a[0] == 1 && a[1] == 1, "a corner isn't both ends");
 		stick_shape(&f[1], -0.5, 0.25, a); CHECK(a[0] < 0 && fabs(a[1] / a[0] + 0.5) < 1e-9, "a curve turned the push");
 	}
+	if (fails) return 1;
 	printf("ok: the Brick Pro's sticks run the right way in games, calibrated or not\n");
 	return 0;
 }

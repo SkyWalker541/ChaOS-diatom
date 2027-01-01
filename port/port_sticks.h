@@ -47,7 +47,7 @@ static inline void sticks_default(stick_cal *c, int axis, int rest)
  * MCON's app, and shown as it is). Three numbers, lines of sticks.cfg, only
  * those that aren't the usual:
  *
- *     dl 12    the left's dead zone: that much of a hundred from rest is nothing
+ *     dl 8     the left's dead zone: that much of a hundred from rest is nothing
  *     fl 100   its full push: from there on it is all the way
  *     cl 0     its response between the two: 1 to 10 Precise, finer near the
  *              middle, -1 to -10 Quick, more of it sooner; 0 straight
@@ -56,7 +56,15 @@ static inline void sticks_default(stick_cal *c, int axis, int rest)
  * aren't five fields long. The same in chaos src/portsticks.h and chaos-diatom
  * port/port_sticks.h: keep them in step. */
 typedef struct { int dead, full, curve; } stick_feel;
-#define STICK_FEEL_USUAL { 12, 100, 0 }
+/* What a stick starts with, for the Hall effect sticks a Brick Pro has (the
+ * maintainer, 2026-12-31). They don't wear, so they need none of the quarter
+ * XInput allows a worn stick; but a spring doesn't bring one back to the same
+ * place each time, so not nothing: 8%, some 60 of the 700 to 830 steps one
+ * travels. All the way at 97%: no way round a stick reaches quite as far as the
+ * next, and guides say 2 to 5% off the edge; the least of it that does, as
+ * these are low sticks with a short way to go. And a little Precise, for the
+ * same reason: on a short stick a small push is hard to hold. */
+#define STICK_FEEL_USUAL { 8, 97, 2 }
 #define STICK_DEAD_MAX  50
 #define STICK_FULL_MIN  60
 #define STICK_CURVE_MAX 10

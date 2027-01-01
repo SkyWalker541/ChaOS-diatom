@@ -14,6 +14,7 @@
  *
  * "threads" draws in three at once, for the thread checker; "hashes" prints
  * each picture's, for the ARM builds to be compared. */
+#include "reflect.h"
 #include "cpu_shader.h"
 #include "shading.h"
 #include "diatom_port.h"
@@ -151,6 +152,8 @@ next:
 	for (kind = CS_SOFT; kind < CS_KINDS; kind++) {
 		static uint32_t in[24 * 24], out[96 * 96];
 		int p, s;
+
+		if (kind == CS_REFLECT) continue;      /* ink isn't black: its own check is below */
 		for (p = -1; p < cs_nparams(kind); p++)
 			for (s = 0; s < 2; s++) {
 				cs_ctx *c = cs_create(kind);
@@ -216,6 +219,48 @@ next:
 			cs_destroy(c);
 		}
 
+	/* Reflective LCD is Electrical_Ride7461's six screens as they meant them (the
+	 * maintainer, 2026-12-31): each color below, plain and with a black block's
+	 * shadow on it (the game pixel left of the block), is as their own shaders
+	 * draw it, measured from pictures they drew at the size they are made for */
+	{
+		static const uint32_t COL[6] = { 0xFFFFFF, 0xA8A8A8, 0x505050, 0x000000, 0xE02828, 0x80C8F8 };
+		static const uint32_t SEEN[REFLECT_SCREENS][6][2] = {
+			{ {0x838608,0x626608}, {0x58783B,0x4E6D3B}, {0x365C47,0x355A47}, {0x2A4839,0x2A4839} },
+			{ {0x919674,0x6E7258}, {0x6D725C,0x5E6451}, {0x4D5345,0x4A4F43}, {0x32362E,0x32362E} },
+			{ {0x00B37F,0x008961}, {0x009A70,0x008963}, {0x007E5D,0x007A5A}, {0x005942,0x005942} },
+			{ {0xBDBED0,0xA3A4B3}, {0x7F808E,0x767784}, {0x474753,0x454551}, {0x14151F,0x14151F} },
+			{ {0xCDCCC9,0x8B8A88}, {0xAEAEAB,0x8F8F8C}, {0x71716E,0x6B6B69}, {0x171717,0x171717}, {0xBF525B,0xB44D56}, {0x96BDC1,0x779598} },
+			{ {0xBABAB7,0x80807E}, {0x82827F,0x767674}, {0x363536,0x353434}, {0x141314,0x141314}, {0x9D313D,0x952F3B}, {0x59A2B6,0x4E8A9A} },
+		};
+		static uint32_t in[240 * 160], a[960 * 720];
+		int j, n, x, ch;
+
+		for (i = 0; i < REFLECT_SCREENS; i++) for (j = 0; j < (i < REFLECT_LIME ? 4 : 6); j++) {
+			const int w = i == REFLECT_RAINBOW ? 240 : 160, h = i == REFLECT_RAINBOW ? 160 : 144, s = i == REFLECT_RAINBOW ? 4 : 5;
+			float v[REFLECT_NPARAMS];
+			cs_ctx *c = make(CS_REFLECT);
+
+			for (n = 0; n < REFLECT_NPARAMS; n++) v[n] = reflect_params[n].def;
+			v[REFLECT_SCREEN] = (float)i;
+			cs_set_params(c, v);
+			for (y = 0; y < h; y++) for (x = 0; x < w; x++) in[y * w + x] = y >= 60 && x >= 80 ? 0 : COL[j];
+			CK(!cs_begin_frame_size(c, in, w, h, (size_t)w, w * s, h * s, 0), "Reflective LCD wouldn't begin");
+			cs_render_rows(c, used[0], 0, h * s, a, (size_t)(w * s), &FMT[0]);
+			for (n = 0; n < 2; n++) for (ch = 0; ch < 3; ch++) {
+				const int x0 = (n ? 79 : 24) * s, x1 = (n ? 80 : 40) * s, t = (n ? 100 : 24) * s, u = (n ? 116 : 40) * s;
+				const int want = (int)(SEEN[i][j][n] >> (16 - 8 * ch) & 255);
+				long sum = 0;
+				int got;
+
+				for (y = t; y < u; y++) for (x = x0; x < x1; x++) sum += a[y * w * s + x] >> (16 - 8 * ch) & 255;
+				got = (int)((sum + (long)(u - t) * (x1 - x0) / 2) / ((long)(u - t) * (x1 - x0)));
+				CK(abs(got - want) <= 3, "screen %d, %06X%s: channel %d is %d, theirs %d", i, COL[j], n ? " in shadow" : "", ch, got, want);
+			}
+			cs_destroy(c);
+		}
+	}
+
 	/* each console's styles */
 	{
 		static const char *const TVS[] = { "nes", "sms", "md", "pce", "sfc", "ps" };
@@ -223,7 +268,7 @@ next:
 		static const struct { const char *style; int kind, tv, lcd; } ST[] = {
 			{ "scanlines", CS_SCAN, 1, 0 }, 			{ "smooth", CS_SMOOTH, 1, 0 }, { "lcd3x", CS_LCD, 0, 1 }, { "lcdgrid", CS_GRID, 0, 1 }, { "softcrt", CS_SOFT, 1, 0 }, { "brightcrt", CS_BRIGHT, 1, 0 },
 			
-			{ "dot", CS_DOT, 0, 1 }, { "sharp", CS_SHARP, 1, 1 }, { "crt", 0, 0, 0 }, { "pt", 0, 0, 0 },
+			{ "dot", CS_DOT, 0, 1 }, { "reflective", CS_REFLECT, 0, 1 }, { "sharp", CS_SHARP, 1, 1 }, { "crt", 0, 0, 0 }, { "pt", 0, 0, 0 },
 			{ "nonsense", 0, 0, 0 },
 		};
 		char path[] = "/tmp/shaders_testXXXXXX";

@@ -6,6 +6,7 @@
 #include "lcdgrid.h"
 #include "tv.h"
 #include "dot.h"
+#include "reflect.h"
 #include "mmpx.h"
 
 #include <math.h>
@@ -51,6 +52,7 @@ struct cs_ctx {
 	tv_ctx    *tv;
 	lcdgrid_ctx *grid;
 	dot_ctx   *dot;
+	reflect_ctx *reflect;
 	/* CS_SHARP and CS_SMOOTH: the game's frame; pw x ph is it, or twice it */
 	const uint32_t *src;
 	size_t     src_pitch;
@@ -474,6 +476,7 @@ const char *cs_name(int kind)
 	case CS_BRIGHT: return "Bright CRT";
 	case CS_GRID: return "LCD Grid";
 	case CS_DOT: return "Dot";
+	case CS_REFLECT: return "Reflective LCD";
 	case CS_SMOOTH: return "Smooth (MMPX)";
 	case CS_SHARP: return "Sharp Pixels";
 	}
@@ -490,6 +493,7 @@ int cs_nparams(int kind)
 	case CS_SOFT: case CS_BRIGHT: return TV_NPARAMS;
 	case CS_GRID: return LCDGRID_NPARAMS;
 	case CS_DOT: return DOT_NPARAMS;
+	case CS_REFLECT: return REFLECT_NPARAMS;
 	}
 	return 0;
 }
@@ -506,6 +510,7 @@ const char *cs_param_name(int kind, int i)
 	case CS_BRIGHT: return tv_bright_params[i].name;
 	case CS_GRID: return lcdgrid_params[i].name;
 	case CS_DOT: return dot_params[i].name;
+	case CS_REFLECT: return reflect_params[i].name;
 	}
 	return NULL;
 }
@@ -522,6 +527,7 @@ float cs_param_def(int kind, int i)
 	case CS_BRIGHT: return tv_bright_params[i].def;
 	case CS_GRID: return lcdgrid_params[i].def;
 	case CS_DOT: return dot_params[i].def;
+	case CS_REFLECT: return reflect_params[i].def;
 	}
 	return 0.0f;
 }
@@ -554,6 +560,7 @@ cs_ctx *cs_create(int kind)
 	case CS_SOFT: case CS_BRIGHT: c->tv = tv_create(kind == CS_BRIGHT); if (c->tv) return c; break;
 	case CS_GRID: c->grid = lcdgrid_create(); if (c->grid) return c; break;
 	case CS_DOT: c->dot = dot_create(); if (c->dot) return c; break;
+	case CS_REFLECT: c->reflect = reflect_create(); if (c->reflect) return c; break;
 	case CS_SMOOTH: case CS_SHARP: return c;
 	}
 	free(c);
@@ -575,6 +582,7 @@ void cs_destroy(cs_ctx *c)
 	tv_destroy(c->tv);
 	lcdgrid_destroy(c->grid);
 	dot_destroy(c->dot);
+	reflect_destroy(c->reflect);
 	free(c);
 }
 
@@ -600,6 +608,7 @@ void cs_set_params(cs_ctx *c, const float *v)
 	case CS_SOFT: case CS_BRIGHT: tv_set_params(c->tv, v); break;
 	case CS_GRID: lcdgrid_set_params(c->grid, v); break;
 	case CS_DOT: dot_set_params(c->dot, v); break;
+	case CS_REFLECT: reflect_set_params(c->reflect, v); break;
 	}
 }
 
@@ -631,6 +640,7 @@ int cs_begin_frame_size(cs_ctx *c, const uint32_t *src, int w, int h,
 	case CS_LCD: return lcd3x_begin_frame_size(c->lcd, src, w, h, src_pitch, ow, oh);
 	case CS_SCAN: return scan_begin_frame_size(c->scan, src, w, h, src_pitch, ow, oh);
 	case CS_SOFT: case CS_BRIGHT: return tv_begin(c->tv, src, w, h, src_pitch, ow, oh);
+	case CS_REFLECT: return reflect_begin(c->reflect, src, w, h, src_pitch, ow, oh);
 	case CS_GRID: return lcdgrid_begin(c->grid, src, w, h, src_pitch, ow, oh);
 	case CS_DOT: {
 		int pre, r;
@@ -683,6 +693,8 @@ int cs_render_rows(const cs_ctx *c, cs_band *b, int y0, int y1,
 	case CS_SOFT: case CS_BRIGHT:
 		if (!b->tv && !(b->tv = tv_band_create())) return -1;
 		return tv_rows(c->tv, b->tv, y0, y1, rows, pitch, fmt);
+	case CS_REFLECT:
+		return reflect_rows(c->reflect, y0, y1, rows, pitch, fmt);
 	case CS_GRID:
 		return lcdgrid_rows(c->grid, y0, y1, rows, pitch, fmt);
 	case CS_DOT:

@@ -1,6 +1,6 @@
 /* The CPU shaders, one interface (ChaOS).
  *
- * ChaOS-diatom draws ten shaders with the CPU, each for the consoles it
+ * ChaOS-diatom draws eleven shaders with the CPU, each for the consoles it
  * suits (the launcher shows each console only its own):
  *
  *   CS_PT    PT SkyWalker541 (shaders/pt)        Game Boy, Color, Advance
@@ -15,6 +15,8 @@
  *            lines without its stripes
  *   CS_SMOOTH MMPX (shaders/mmpx), scaled        the CRT consoles
  *   CS_DOT   Themaister's dot (shaders/dot)      the handhelds
+ *   CS_REFLECT Reflective LCD (shaders/reflect),  the handhelds: ink on a lit
+ *            ChaOS's                           panel, in six screens
  *   CS_SHARP sharp-bilinear (shaders/sharp)      all of them: even pixels, no effect
  *
  * Each is drawn the same way - a frame begun once, then its screen rows in
@@ -31,7 +33,7 @@
 #include "pt_shader.h"     /* pt_format */
 
 enum { CS_NONE, CS_PT, CS_CRT, CS_LCD, CS_SCAN,
-       CS_SOFT, CS_BRIGHT, CS_SMOOTH, CS_GRID, CS_DOT, CS_SHARP, CS_KINDS };
+       CS_SOFT, CS_BRIGHT, CS_SMOOTH, CS_GRID, CS_DOT, CS_SHARP, CS_REFLECT, CS_KINDS };
 
 typedef struct cs_ctx cs_ctx;
 typedef struct cs_band cs_band;

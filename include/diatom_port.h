@@ -148,7 +148,8 @@ typedef enum {
 	DIATOM_SHADER_SMOOTH,
 	DIATOM_SHADER_GRID,
 	DIATOM_SHADER_DOT,
-	DIATOM_SHADER_SHARP
+	DIATOM_SHADER_SHARP,
+	DIATOM_SHADER_REFLECT
 } diatom_shader;
 
 void diatom_port_shader(diatom_shader kind, const float *params, int nparams);
