@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* ChaOS: the Brick Pro's sticks in games, before and after Calibrate Sticks.
  *
  * brick-pad reports each stick axis raw, 0 to 4095 (port/brick.c). ChaOS's

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* ChaOS: 7-Zip's C decoder as one unit, and sevenz_largest on top (sevenz.h).
  *
  * The decoder's own files are untouched copies from 7-Zip 26.06 (lib/7z/src,

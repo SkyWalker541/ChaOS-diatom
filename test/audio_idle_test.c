@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* The sound device while no game plays (port/port_audio_idle.h), without a
  * device.
  *

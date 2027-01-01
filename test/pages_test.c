@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* The page each frame after a handover is drawn into (port/port_pages.h).
  *
  * New 2026-12-26. Closing the drawer or the in-game menu flashed: the first

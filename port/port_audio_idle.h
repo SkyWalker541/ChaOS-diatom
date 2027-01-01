@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* ChaOS: whether the sound device is let go while no game plays
  * (diatom_port_audio_idle in diatom_port.h), kept apart from the port so it
  * can be checked without a device (test/audio_idle_test.c).

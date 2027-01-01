@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* Fast-forward's hold and release of the CPU's clock (port/port_cpufreq.h),
  * against a folder standing in for sysfs.
  *

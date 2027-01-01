@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* ChaOS: which page of the framebuffer a frame is drawn into, kept apart from
  * the port so it can be checked without a panel (test/pages_test.c).
  *

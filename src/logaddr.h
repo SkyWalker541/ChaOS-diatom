@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* ChaOS: no device's address in a log on the card. A headset's was, in its
  * ALSA name (bt_AA_BB_CC_DD_EE_FF) and the kernel's lines, masked only when
  * the logs were packed to send. The same mask as logpack's: the last pair

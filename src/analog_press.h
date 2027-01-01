@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* ChaOS: the DualShock's ANALOG button, pressed for the player from the
  * launcher's game menu (PRESSANALOG, proto=13).
  *

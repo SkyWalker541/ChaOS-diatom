@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* The Brick Pro's sticks in games (port/port_sticks.h), without a device.
  *
  * What broke: uncalibrated, the defaults had each raw value rising toward

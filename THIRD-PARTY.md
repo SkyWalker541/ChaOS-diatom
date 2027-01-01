@@ -3,6 +3,8 @@
 Diatom's own code is under the Mozilla Public License 2.0: its own files stay
 open, and the license reaches no further than them, so Diatom escapes GPL
 inheritance either way, which is a founding goal of the project.
+The files ChaOS adds to its fork (ChaOS-diatom) are under the same license,
+except where this page says otherwise.
 
 ## `src/libretro.h`
 
@@ -170,13 +172,23 @@ ported from GLSL to C to run on the CPU.
 
 ## `shaders/reflect/` (added in the ChaOS fork)
 
-**Reflective LCD** is ChaOS's own code, **heavily inspired by the originals**:
-the six screens **Electrical_Ride7461** designed for the TrimUI Brick
-(https://www.reddit.com/user/Electrical_Ride7461), whose shaders are after
-"Authentic" in **slot** by **Prashant Vaibhav** (https://github.com/pvaibhav/slot,
-GPL-3.0), itself after the Game Boy shader by **Harlequin**
-(https://github.com/HarlequinVG/shaders, GPL-3.0-or-later). It was written to
-look as theirs do; the colors and the screens' response are after theirs.
+**Reflective LCD** is ChaOS's own code (MPL-2.0), **heavily inspired by the
+originals**, and written to look as they do. No code of theirs is in it; the
+panel and ink colors and the screens' response are after theirs, rounded.
+
+- The six screens are **Electrical_Ride7461**'s, designed for the TrimUI Brick
+  (https://www.reddit.com/user/Electrical_Ride7461), used **with permission**.
+- Their shaders are after "Authentic" in **slot** by **Prashant Vaibhav**
+  (https://github.com/pvaibhav/slot, GPL-3.0-or-later), who **gave permission**
+  for this one.
+- Authentic's dots and shadows are after the **Gameboy Classic Shader** by
+  **Harlequin**, Copyright (C) 2013 (https://github.com/HarlequinVG/shaders,
+  GPL-3.0-or-later), in the Game Boy presets **hi-ban** made from it, in
+  libretro's shader collection.
+- The Game Boy Color's and Advance's color response goes back to measurements
+  by **Pokefan531**
+  (https://github.com/Pokefan531/Handheld-Colorspace-Shaders), and slot names
+  **TWB64**, **PixelShift** and **BGB** (https://bgb.bircd.org) for its colors.
 
 ## `shaders/dot/` and `shaders/sharp/` (added in the ChaOS fork)
 

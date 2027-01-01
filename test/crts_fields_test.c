@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* crt-lottes-fast (shaders/crt/crts.c) on an interlaced frame, offline.
  *
  * What broke: a PlayStation game at 640x512 - its interlaced mode, two

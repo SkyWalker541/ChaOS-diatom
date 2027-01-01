@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MPL-2.0 */
 /* The DualShock's ANALOG button, pressed from the game menu (src/analog_press.h),
  * without a device.
  *

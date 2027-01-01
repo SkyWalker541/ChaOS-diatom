@@ -1,4 +1,4 @@
-/* Reflective LCD (ChaOS, 2026; GPL-3.0-or-later, as ChaOS-diatom): a screen
+/* Reflective LCD (ChaOS, 2026; MPL-2.0, as Diatom is): a screen
  * with no light of its own, its pixels ink over a lit panel, with gaps between
  * them and a soft shadow from each dark one on the panel behind, down and to
  * the left unless it is asked to fall another way.
@@ -6,13 +6,13 @@
  * It is ChaOS's own code, made to look as the six screens do that
  * Electrical_Ride7461 made for the TrimUI Brick, whose overlays ChaOS comes
  * with (the maintainer, 2026-12-31: the same look, as they meant it). Those
- * are GLSL after work by Prashant Vaibhav (slot) and Harlequin, GPL, which
- * can't go in Diatom, so no code of theirs is here. They were read to learn
- * how the screens behave, though, and the numbers in reflect.c (panels, inks,
- * the color response) are theirs to two or three places, so that the picture
- * comes out as theirs does (test/shaders_test.c holds it to that): before it
- * goes in a release, the maintainer says whether that is enough, or their
- * authors' word is asked for.
+ * are GLSL after "Authentic" in slot by Prashant Vaibhav, itself after the Game
+ * Boy shader by Harlequin and hi-ban: GPL, so no code of theirs is here. They
+ * were read to learn how the screens behave, though, and the numbers in
+ * reflect.c (panels, inks, the color response) are theirs to two or three
+ * places, so that the picture comes out as theirs does (test/shaders_test.c).
+ * Prashant Vaibhav gave permission (2027-01-01). The color response goes back
+ * to Pokefan531's measurements. THIRD-PARTY.md names everyone.
  *
  * Four screens of one color - Galaxy, Pocket, Light and Frost - and two that
  * keep the game's, Lime (a Game Boy Color's) and Rainbow (an Advance's). */
