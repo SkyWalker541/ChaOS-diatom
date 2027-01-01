@@ -161,7 +161,7 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-savefail check-core check-options check-ptdrift check-ptpre check-ptneon check-shaders check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs check-pages check-levels
+check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-savefail check-core check-options check-ptdrift check-ptpre check-ptneon check-shaders check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-crts-same check-shaders-same check-analog-press check-audio-idle check-audioidle check-padreset check-discs check-pages check-levels
 
 # The checks that run without SDL, built with AddressSanitizer and
 # UndefinedBehaviorSanitizer into build/asan, so an overrun, a use after free
@@ -193,8 +193,22 @@ check-cpufreq:
 # ChaOS: crt-lottes-fast on an interlaced frame (shaders/crt/crts.c)
 check-crts-fields:
 	@mkdir -p build
-	$(CC) -std=gnu11 -Wall -Wextra -O2 -Ishaders/pt -o build/crts_fields_test test/crts_fields_test.c shaders/crt/crts.c -lm
+	$(CC) -std=gnu11 -Wall -Wextra -O2 -Ishaders -Ishaders/pt -o build/crts_fields_test test/crts_fields_test.c shaders/crt/crts.c -lm
 	@./build/crts_fields_test
+
+# ChaOS: crt-lottes-fast in whole numbers is the GLSL's picture, and the same
+# one on the Brick's processor
+check-crts-same:
+	@mkdir -p build
+	$(CC) -std=gnu11 -Wall -Wextra -O3 -fsanitize=address,undefined -Ishaders -Ishaders/pt -Ishaders/crt -o build/crts_same_test test/crts_same_test.c shaders/crt/crts.c -lm
+	@./build/crts_same_test
+
+# ChaOS: the other shaders made faster draw what they drew
+check-shaders-same:
+	@mkdir -p build
+	$(CC) -std=gnu11 -O2 -DMMPX_ALL -Dmmpx_line=mmpx_line_all $(SHADER_I) -c -o build/mmpx_all.o shaders/mmpx/mmpx.c
+	$(CC) -std=gnu11 -Wall -Wextra -O2 -fsanitize=address,undefined $(SHADER_I) -o build/shaders_same_test test/shaders_same_test.c build/mmpx_all.o shaders/mmpx/mmpx.c shaders/lcd/lcd3x.c shaders/tv/tv.c -lm
+	@./build/shaders_same_test
 
 # ChaOS: the Brick Pro's codec let go while no game plays (port/port_audio_idle.h)
 check-audio-idle:

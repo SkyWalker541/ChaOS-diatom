@@ -13,6 +13,7 @@
  * the size changes.
  */
 #include "lcd3x.h"
+#include "shade_v8.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -36,9 +37,10 @@ struct lcd3x_ctx {
 	const uint32_t *src;
 	size_t pitch;
 	int w, h, ow, oh;
-	/* per screen column, the three xfactors and the game column it shows;
+	/* (32767 is 1) per screen column, the three xfactors (every red, then every
+	 * green, then blue, xcap apart) and the game column it shows;
 	 * per screen row, the yfactor and the game row */
-	float *xf, *yf;
+	int16_t *xf, *yf;
 	int *xs, *ys;
 	size_t xcap, ycap;
 	int ready;
@@ -83,7 +85,7 @@ static int tables(lcd3x_ctx *c, int w, int h, int ow, int oh)
 
 	if ((size_t)ow > c->xcap) {
 		free(c->xf); free(c->xs);
-		c->xf = malloc((size_t)ow * 3 * sizeof *c->xf);
+		c->xf = calloc((size_t)ow * 3 + 8, sizeof *c->xf);
 		c->xs = malloc((size_t)ow * sizeof *c->xs);
 		c->xcap = c->xf && c->xs ? (size_t)ow : 0;
 		if (!c->xcap) return -1;
@@ -102,13 +104,13 @@ static int tables(lcd3x_ctx *c, int w, int h, int ow, int oh)
 		int sx = (int)(((X + 0.5) * w) / ow);
 		c->xs[X] = sx < w ? sx : w - 1;
 		for (k = 0; k < 3; k++)
-			c->xf[X * 3 + k] = (float)((bl + sin(ax + off[k])) / (bl + 1.0));
+			c->xf[X + k * (int)c->xcap] = (int16_t)lrint(ONE * ((bl + sin(ax + off[k])) / (bl + 1.0)));
 	}
 	for (Y = 0; Y < oh; Y++) {
 		double ay = ((Y + 0.5) / oh) * omy;
 		int sy = (int)(((Y + 0.5) * h) / oh);
 		c->ys[Y] = sy < h ? sy : h - 1;
-		c->yf[Y] = (float)((bs + sin(ay)) / (bs + 1.0));
+		c->yf[Y] = (int16_t)lrint(ONE * ((bs + sin(ay)) / (bs + 1.0)));
 	}
 	return 0;
 }
@@ -134,30 +136,51 @@ int lcd3x_begin_frame(lcd3x_ctx *c, const uint32_t *src, int w, int h,
 	return lcd3x_begin_frame_size(c, src, w, h, src_pitch, w * s, h * s);
 }
 
-static uint32_t chan(uint32_t v, float f)
-{
-	float o = (float)v * f + 0.5f;
-	return o >= 255.0f ? 255u : o <= 0.0f ? 0u : (uint32_t)o;
-}
-
+/* In whole numbers, eight screen pixels at a time (ChaOS, 2026-12-31: a float
+ * a channel took 7 ms of a frame on the Brick): a game row is laid out across
+ * the screen once, and each screen row it is on is three multiplications of
+ * it. The same picture, but for a level where one was all but halfway. */
 int lcd3x_render_rows(const lcd3x_ctx *c, int y0, int y1,
                       uint32_t *rows, size_t pitch, const pt_format *fm)
 {
-	int Y, X, oh, ow;
+	enum { WIDE = 512 };
+	int Y, X, x0;
+
 	if (!c || !c->ready) return -1;
-	oh = c->oh; ow = c->ow;
 	if (y0 < 0) { rows += (size_t)(-y0) * pitch; y0 = 0; }
-	if (y1 > oh) y1 = oh;
-	for (Y = y0; Y < y1; Y++) {
-		const uint32_t *in = c->src + (size_t)c->ys[Y] * c->pitch;
-		const float yf = c->yf[Y], *xf = c->xf;
-		const int *xs = c->xs;
-		uint32_t *o = rows + (size_t)(Y - y0) * pitch;
-		for (X = 0; X < ow; X++, xf += 3) {
-			uint32_t p = in[xs[X]];
-			o[X] = (chan((p >> 16) & 0xff, yf * xf[0]) << fm->r_shift) |
-			       (chan((p >> 8) & 0xff, yf * xf[1]) << fm->g_shift) |
-			       (chan(p & 0xff, yf * xf[2]) << fm->b_shift) | fm->opaque;
+	if (y1 > c->oh) y1 = c->oh;
+	for (x0 = 0; x0 < c->ow; x0 += WIDE) {
+		const int n = c->ow - x0 < WIDE ? c->ow - x0 : WIDE;
+		const int16_t *fr = c->xf + x0, *fg = fr + c->xcap, *fb = fg + c->xcap;
+		const int *restrict xs = c->xs + x0;
+		int16_t r[WIDE], g[WIDE], b[WIDE];
+		int at = -1;
+
+		for (Y = y0; Y < y1; Y++) {
+			uint32_t *o = rows + (size_t)(Y - y0) * pitch + x0, last[8];
+			const v8 yf = ALL(c->yf[Y]), half = ALL(64);
+
+			if (c->ys[Y] != at) {
+				const uint32_t *restrict in = c->src + (size_t)c->ys[Y] * c->pitch;
+
+				at = c->ys[Y];
+				for (X = 0; X < n; X++) {
+					const uint32_t p = in[xs[X]];
+
+					r[X] = (int16_t)(p >> 9 & 0x7F80); g[X] = (int16_t)(p >> 1 & 0x7F80); b[X] = (int16_t)(p << 7 & 0x7F80);
+				}
+				for (; X & 7; X++) r[X] = g[X] = b[X] = 0;
+			}
+			for (X = 0; X < n; X += 8) {
+				const v8 R = (mul(GET(r + X), mul(GET(fr + X), yf)) + half) >> 7, G = (mul(GET(g + X), mul(GET(fg + X), yf)) + half) >> 7;
+				const v8 B = (mul(GET(b + X), mul(GET(fb + X), yf)) + half) >> 7;
+
+				if (X + 8 <= n) put8(o + X, R, G, B, fm);
+				else {
+					put8(last, R, G, B, fm);
+					memcpy(o + X, last, (size_t)(n - X) * sizeof *o);
+				}
+			}
 		}
 	}
 	return 0;

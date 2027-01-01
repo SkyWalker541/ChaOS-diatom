@@ -13,6 +13,7 @@
  * Each game line is stretched to the screen's width once, as three rows of
  * floats, and the screen rows it reaches blend two of them. */
 #include "tv.h"
+#include "shade_v8.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -34,7 +35,7 @@ const sh_param tv_bright_params[TV_NPARAMS] = {
 	[TV_BLUR]   = { "bright_blur",       0.20f, 0.0f, 1.0f, 0.05f },
 };
 
-typedef struct { int i, j; float f; } tap;      /* two game pixels, and the second's share */
+typedef struct { int i, j; int16_t f; } tap;      /* two game pixels, and the second's share */
 typedef struct { tap t; float gap; } row;
 
 struct tv_ctx {
@@ -43,13 +44,13 @@ struct tv_ctx {
 	const uint32_t *src;
 	size_t pitch;
 	int w, h, ow, oh, ready;
-	tap *tx;
+	int *xi, *xj;           /* a screen column's two game pixels, */
+	int16_t *xf;            /* and the second's share */
 	row *ty;
-	float *mask;            /* three rows of ow: red's, green's, blue's */
-	float level[256];       /* a channel as the shader works in it, 0 to 1 */
+	int16_t *mask;          /* three rows, ow in eights: red's, green's, blue's */
 };
 
-struct tv_band { float *line[2]; int at[2]; int ow; };
+struct tv_band { int16_t *line[2]; int at[2]; int ow; };
 
 tv_ctx *tv_create(int light)
 {
@@ -60,14 +61,13 @@ tv_ctx *tv_create(int light)
 	if (!c) return NULL;
 	c->light = light;
 	for (i = 0; i < TV_NPARAMS; i++) c->p[i] = d[i].def;
-	for (i = 0; i < 256; i++) c->level[i] = light ? (float)(i * i) / (255.0f * 255.0f) : (float)i / 255.0f;
 	return c;
 }
 
 void tv_destroy(tv_ctx *c)
 {
 	if (!c) return;
-	free(c->tx); free(c->ty); free(c->mask);
+	free(c->xi); free(c->xj); free(c->xf); free(c->ty); free(c->mask);
 	free(c);
 }
 
@@ -84,14 +84,16 @@ void tv_set_params(tv_ctx *c, const float *v)
 
 /* The pixels either side of `u` (in game pixels), among n, stepping from one to
  * the next over `blur` of the way between their middles */
+static int16_t share(double v) { return (int16_t)lrint((v < 0 ? 0 : v > 1 ? 1 : v) * ONE); }
+
 static tap tap_at(double u, int n, double blur)
 {
 	double k = floor(u - 0.5), s = u - 0.5 - k;
-	tap t = { (int)k, (int)k + 1, 0.0f };
+	tap t = { (int)k, (int)k + 1, 0 };
 
 	if (blur < 0.01) blur = 0.01;
 	s = (s - 0.5) / blur + 0.5;
-	t.f = (float)(s < 0.0 ? 0.0 : s > 1.0 ? 1.0 : s);
+	t.f = share(s);
 	t.i = t.i < 0 ? 0 : t.i > n - 1 ? n - 1 : t.i;
 	t.j = t.j < 0 ? 0 : t.j > n - 1 ? n - 1 : t.j;
 	return t;
@@ -100,17 +102,21 @@ static tap tap_at(double u, int n, double blur)
 static int tables(tv_ctx *c, int w, int h, int ow, int oh)
 {
 	const float dim = 1.0f - c->p[TV_MASK];
-	int fold = h > SH_FIELD_MAX ? 2 : 1, X, Y, k;
+	int fold = h > SH_FIELD_MAX ? 2 : 1, wide = (ow + 7) & ~7, X, Y, k;
 
-	free(c->tx); free(c->ty); free(c->mask);
-	c->tx = malloc(sizeof *c->tx * (size_t)ow);
+	free(c->xi); free(c->xj); free(c->xf); free(c->ty); free(c->mask);
+	c->xi = malloc(sizeof *c->xi * (size_t)ow);
+	c->xj = malloc(sizeof *c->xj * (size_t)ow);
+	c->xf = calloc((size_t)wide, sizeof *c->xf);
 	c->ty = malloc(sizeof *c->ty * (size_t)oh);
-	c->mask = malloc(sizeof *c->mask * 3 * (size_t)ow);
-	if (!c->tx || !c->ty || !c->mask) return -1;
+	c->mask = calloc(3 * (size_t)wide, sizeof *c->mask);
+	if (!c->xi || !c->xj || !c->xf || !c->ty || !c->mask) return -1;
 	for (X = 0; X < ow; X++) {
-		c->tx[X] = tap_at((X + 0.5) * w / ow, w, c->p[TV_BLUR]);
+		const tap t = tap_at((X + 0.5) * w / ow, w, c->p[TV_BLUR]);
+
+		c->xi[X] = t.i; c->xj[X] = t.j; c->xf[X] = t.f;
 		for (k = 0; k < 3; k++)
-			c->mask[X + k * ow] = c->light ? (X % 3 == k ? 1.0f : dim) : X & 1 ? dim : 1.0f;
+			c->mask[X + k * wide] = share(c->light ? (X % 3 == k ? 1.0f : dim) : X & 1 ? dim : 1.0f);
 	}
 	for (Y = 0; Y < oh; Y++) {
 		double v = (Y + 0.5) * h / oh, g = v / fold;
@@ -145,35 +151,48 @@ void tv_band_destroy(tv_band *b)
 	free(b);
 }
 
-/* Game line y as three rows of ow floats, 0 to 1 */
-static const float *stretched(const tv_ctx *c, tv_band *b, int y)
+/* Game line y as three rows across the screen */
+static const int16_t *stretched(const tv_ctx *c, tv_band *b, int y)
 {
 	const uint32_t *in = c->src + (size_t)y * c->pitch;
-	const float *lv = c->level;
-	const tap *t = c->tx;
-	const int n = c->ow, k = y & 1;
-	float *o = b->line[k];
-	int x;
+	const int *restrict ti = c->xi, *restrict tj = c->xj;
+	const int n = c->ow, k = y & 1, wide = (n + 7) & ~7;
+	int16_t *o = b->line[k];
+	int x, i;
 
 	if (b->at[k] == y) return o;
 	b->at[k] = y;
-	for (x = 0; x < n; x++) {
-		const uint32_t p = in[t[x].i], q = in[t[x].j];
-		const float f = t[x].f, r = lv[p >> 16 & 255], g = lv[p >> 8 & 255], l = lv[p & 255];
+	for (x = 0; x < n; x += 8) {
+		const int e = n - x < 8 ? n - x : 8;
+		const v8 f = GET(c->xf + x), low = ALL(255);
+		v8 a[3], z[3];
+		uint32_t p[8] = { 0 }, q[8] = { 0 };
 
-		o[x]         = r + (lv[q >> 16 & 255] - r) * f;
-		o[x + n]     = g + (lv[q >> 8 & 255] - g) * f;
-		o[x + 2 * n] = l + (lv[q & 255] - l) * f;
+		for (i = 0; i < e; i++) { p[i] = in[ti[x + i]]; q[i] = in[tj[x + i]]; }
+		{
+			int16_t t[6][8];
+
+			for (i = 0; i < 8; i++) {
+				t[0][i] = (int16_t)(p[i] >> 16 & 255); t[1][i] = (int16_t)(p[i] >> 8 & 255); t[2][i] = (int16_t)(p[i] & 255);
+				t[3][i] = (int16_t)(q[i] >> 16 & 255); t[4][i] = (int16_t)(q[i] >> 8 & 255); t[5][i] = (int16_t)(q[i] & 255);
+			}
+			for (i = 0; i < 3; i++) { a[i] = GET(t[i]) & low; z[i] = GET(t[i + 3]) & low; }
+		}
+		for (i = 0; i < 3; i++) {
+			a[i] = c->light ? squared(a[i]) : a[i] * 128 + (a[i] >> 1); z[i] = c->light ? squared(z[i]) : z[i] * 128 + (z[i] >> 1);
+			PUT(o + x + i * wide, a[i] + mul(z[i] - a[i], f));
+		}
 	}
 	return o;
 }
 
 int tv_rows(const tv_ctx *c, tv_band *b, int y0, int y1, uint32_t *rows, size_t pitch, const pt_format *fm)
 {
-	const int n = c->ow, light = c->light;
+	const int n = c->ow, wide = (n + 7) & ~7, light = c->light;
 	const pt_format f = *fm;
-	const float gain = c->p[TV_BRIGHT], glow = c->p[TV_GLOW];
-	const float *restrict mr = c->mask, *restrict mg = c->mask + n, *restrict mb = c->mask + 2 * n;
+	const float gain = c->p[TV_BRIGHT];
+	const v8 half = ALL(share(gain / 2)), glow = ALL(share(c->p[TV_GLOW]));
+	const int16_t *mr = c->mask, *mg = mr + wide, *mb = mg + wide;
 	int Y, x;
 
 	if (!c->ready) return -1;
@@ -182,7 +201,7 @@ int tv_rows(const tv_ctx *c, tv_band *b, int y0, int y1, uint32_t *rows, size_t 
 	if (b->ow != n) {
 		for (x = 0; x < 2; x++) {
 			free(b->line[x]);
-			b->line[x] = malloc(sizeof(float) * 3 * (size_t)n);
+			b->line[x] = malloc(sizeof(int16_t) * 3 * (size_t)wide);
 		}
 		b->ow = b->line[0] && b->line[1] ? n : 0;
 		if (!b->ow) return -1;
@@ -190,30 +209,28 @@ int tv_rows(const tv_ctx *c, tv_band *b, int y0, int y1, uint32_t *rows, size_t 
 	b->at[0] = b->at[1] = -1;       /* another frame's */
 	for (Y = y0; Y < y1; Y++) {
 		const row *r = &c->ty[Y];
-		const float *restrict p = stretched(c, b, r->t.i), *restrict q = stretched(c, b, r->t.j);
-		const float fy = r->t.f, dark = r->gap * c->p[TV_LINES] * gain;
-		uint32_t *restrict o = rows + (size_t)(Y - y0) * pitch;
+		const int16_t *p = stretched(c, b, r->t.i), *q = stretched(c, b, r->t.j);
+		const v8 fy = ALL(r->t.f), dark = ALL(share(r->gap * c->p[TV_LINES] * gain / 2)), all = ALL(ONE);
+		uint32_t *o = rows + (size_t)(Y - y0) * pitch, last[8];
 
-#define BEAM \
-		float cr = p[x] + (q[x] - p[x]) * fy; \
-		float cg = p[x + n] + (q[x + n] - p[x + n]) * fy; \
-		float cb = p[x + 2 * n] + (q[x + 2 * n] - p[x + 2 * n]) * fy; \
-		float top = cr > cg ? cr : cg, k; \
-		top = top > cb ? top : cb; \
-		k = gain - dark * (1.0f - glow * top); \
-		cr *= k * mr[x]; cg *= k * mg[x]; cb *= k * mb[x];
+		for (x = 0; x < n; x += 8) {
+			v8 cr = GET(p + x), cg = GET(p + x + wide), cb = GET(p + x + 2 * wide), top, k;
 
-		if (light)
-			for (x = 0; x < n; x++) {
-				BEAM
-				o[x] = sh_pack(sh_u8(sqrtf(cr) * 255.0f), sh_u8(sqrtf(cg) * 255.0f), sh_u8(sqrtf(cb) * 255.0f), &f);
+			cr += mul(GET(q + x) - cr, fy); cg += mul(GET(q + x + wide) - cg, fy); cb += mul(GET(q + x + 2 * wide) - cb, fy);
+			top = most(cr, most(cg, cb));
+			k = half - mul(dark, all - mul(glow, top));
+			/* (k is half what it should be, and `raised` has 1 as 2048) */
+			cr = raised(cr, plus(mul(GET(mr + x), k), ALL(4)) >> 3);
+			cg = raised(cg, plus(mul(GET(mg + x), k), ALL(4)) >> 3);
+			cb = raised(cb, plus(mul(GET(mb + x), k), ALL(4)) >> 3);
+			if (light) { cr = root255(cr); cg = root255(cg); cb = root255(cb); }
+			else { cr = to255(cr); cg = to255(cg); cb = to255(cb); }
+			if (x + 8 <= n) put8(o + x, cr, cg, cb, &f);
+			else {
+				put8(last, cr, cg, cb, &f);
+				memcpy(o + x, last, (size_t)(n - x) * sizeof *o);
 			}
-		else
-			for (x = 0; x < n; x++) {
-				BEAM
-				o[x] = sh_pack(sh_u8(cr * 255.0f), sh_u8(cg * 255.0f), sh_u8(cb * 255.0f), &f);
-			}
-#undef BEAM
+		}
 	}
 	return 0;
 }

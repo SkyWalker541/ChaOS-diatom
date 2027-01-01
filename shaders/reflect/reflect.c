@@ -1,5 +1,6 @@
 /* Reflective LCD (ChaOS, 2026). See reflect.h. */
 #include "reflect.h"
+#include "shade_v8.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -46,55 +47,10 @@ struct tint {
 };
 
 #define WIDE  2048         /* the widest picture, the game's or the screen's */
-#define ONE   32767        /* a depth of ink, a share: 1, in 16 bits */
 #define ROOM  (WIDE + 16)  /* and eight at a time can go past it */
 #define STARS 64           /* the sparkle's, a tile of it */
 
-/* Eight shares at a time. a times b, rounded, is one instruction on the
- * Brick's processor (sqrdmulh), which a compiler doesn't find in plain C, so
- * it is asked for; the other is the same number on any computer, and what
- * the checks compare. */
-typedef int16_t v8 __attribute__((vector_size(16)));
-typedef int16_t v8u __attribute__((vector_size(16), aligned(2), may_alias));
-#define GET(p) ((v8)*(const v8u *)(p))
-#define PUT(p, v) (*(v8u *)(p) = (v8u)(v))
-#define ALL(x) ((v8){ 0 } + (int16_t)(x))
-#ifdef __ARM_NEON
-#include <arm_neon.h>
-static inline v8 mul(v8 a, v8 b) { return (v8)vqrdmulhq_s16((int16x8_t)a, (int16x8_t)b); }
-static inline v8 least(v8 a, v8 b) { return (v8)vminq_s16((int16x8_t)a, (int16x8_t)b); }
-static inline v8 most(v8 a, v8 b) { return (v8)vmaxq_s16((int16x8_t)a, (int16x8_t)b); }
-static inline v8 plus(v8 a, v8 b) { return (v8)vqaddq_s16((int16x8_t)a, (int16x8_t)b); }   /* 1 at most */
-static inline v8 apart(v8 a, v8 b) { return (v8)vabdq_s16((int16x8_t)a, (int16x8_t)b); }
-#else
-static inline v8 mul(v8 a, v8 b)
-{
-	v8 o;
-	int i;
-
-	for (i = 0; i < 8; i++) o[i] = (int16_t)(((((int32_t)a[i] * b[i]) >> 14) + 1) >> 1);
-	return o;
-}
-static inline v8 plus(v8 a, v8 b)
-{
-	v8 o;
-	int i;
-
-	for (i = 0; i < 8; i++) { const int v = a[i] + b[i]; o[i] = (int16_t)(v > ONE ? ONE : v < -ONE - 1 ? -ONE - 1 : v); }
-	return o;
-}
-static inline v8 least(v8 a, v8 b) { v8 m = a < b; return (a & m) | (b & ~m); }
-static inline v8 most(v8 a, v8 b) { v8 m = a > b; return (a & m) | (b & ~m); }
-static inline v8 apart(v8 a, v8 b) { return most(a, b) - least(a, b); }
-#endif
-/* x x (3 - 2 x), the same way: an ease from 0 to 1 */
-static inline v8 eased(v8 s)
-{
-	v8 q = mul(s, s);
-
-	return most(q + 2 * mul(q, ALL(ONE) - s), ALL(0));
-}
-/* and one of each */
+/* and one of each (shade_v8.h has eight) */
 #define MUL(a, b) ((int16_t)(((((int32_t)(a) * (b)) >> 14) + 1) >> 1))
 #define LESS(a, b) ((a) < (b) ? (a) : (b))
 #define MORE(a, b) ((a) > (b) ? (a) : (b))
@@ -490,12 +446,16 @@ static void casters(const reflect_ctx *c, reflect_band *b, int Y, int *have)
 	*have = yc;
 }
 
-static void put(const reflect_band *b, uint32_t *restrict o, int n, const pt_format f)
+static void put(const reflect_band *b, uint32_t *o, int n, const pt_format f)
 {
-	const int16_t *restrict r = b->r, *restrict g = b->g, *restrict u = b->b;
+	uint32_t last[8];
 	int i;
 
-	for (i = 0; i < n; i++) o[i] = sh_pack((uint32_t)r[i], (uint32_t)g[i], (uint32_t)u[i], &f);
+	for (i = 0; i + 8 <= n; i += 8) put8(o + i, GET(b->r + i), GET(b->g + i), GET(b->b + i), &f);
+	if (i < n) {
+		put8(last, GET(b->r + i), GET(b->g + i), GET(b->b + i), &f);
+		memcpy(o + i, last, (size_t)(n - i) * sizeof *o);
+	}
 }
 
 /* 32nds to a value of the screen's */
