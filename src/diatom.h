@@ -248,6 +248,7 @@ typedef enum {
 	 * memory; again, forward to where it was undone. UNDONE answers, or
 	 * ERROR code=undo_failed. (The state chords go the other way: MENU+R1,
 	 * MENU+L1, MENU+Left and MENU+Right say HOTKEY key=save|load|prev|next,
+	 * MENU+F1 key=player, a volume key while muted key=muted,
 	 * with states=0 when the core can't save states, and the launcher,
 	 * whose slots they are, answers with SAVE or LOAD.) */
 	DIATOM_MSG_UNDOLOAD,

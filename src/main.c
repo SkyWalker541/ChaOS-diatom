@@ -1695,6 +1695,7 @@ static int run_session_inner(const diatom_session *sn)
 	double   frame_us, next_us;
 	uint64_t t_start, paused_us = 0;   /* menu time, excluded from the rate */
 	uint32_t buttons = 0, prev_buttons = 0, held_at_entry = 0;
+	bool f1_chord = false;   /* ChaOS: F1 is down as MENU+F1 */
 	uint32_t chord_hold = 0;    /* X, SELECT and the state chords', while they belong to MENU */
 	bool     menu_armed = false, menu_chorded = false;
 	long     fast_frames = 0, fast_turns = 0, fast_unshown = 0;
@@ -2039,7 +2040,8 @@ static int run_session_inner(const diatom_session *sn)
 		 * Never two turns running, so at worst every other picture is shown.
 		 * Not while rewinding, which has its own pace. */
 		static bool caught_up_last;
-		const uint32_t rw_keys = DIATOM_BIT(DIATOM_BTN_F1);
+		/* (not an F1 that was MENU+F1: that is the launcher's) */
+		const uint32_t rw_keys = f1_chord ? 0xffffffffu : DIATOM_BIT(DIATOM_BTN_F1);
 		const bool catchup = !fast && !caught_up_last && g_catchup &&
 		                     !(rewind_on() && (diatom_port_input_state() & rw_keys) == rw_keys) &&
 		                     (double)diatom_port_now_us() - next_us > frame_us * 0.75 &&
@@ -2078,7 +2080,7 @@ static int run_session_inner(const diatom_session *sn)
 		const bool skips = fast && diatom_env_frame_skippable();
 		/* Rewind (ChaOS): F1 held steps the game back one saved state a turn,
 		 * shown with one frame run from it, in silence (rewind.h) */
-		const uint32_t rw_held = DIATOM_BIT(DIATOM_BTN_F1);
+		const uint32_t rw_held = rw_keys;
 		const bool rewinding = rewind_on() &&
 		                       (diatom_port_input_state() & rw_held) == rw_held;
 		/* ChaOS: said to the launcher as it starts, and once a second
@@ -2312,6 +2314,7 @@ static int run_session_inner(const diatom_session *sn)
 		/* The level keys, stepped here from what the port reports, before the
 		 * tick that reports a move and the MENU chord check that reads one. */
 		diatom_levels_frame();
+		if (diatom_levels_muted_press() && diatom_proto_connected()) diatom_proto_send("HOTKEY\tkey=muted");
 		levels_tick();
 		audio_tick();
 
@@ -2361,6 +2364,14 @@ static int run_session_inner(const diatom_session *sn)
 			if ((buttons & DIATOM_BIT(DIATOM_BTN_MENU)) &&
 			    (buttons & (DIATOM_BIT(DIATOM_BTN_F1) | DIATOM_BIT(DIATOM_BTN_F2))))
 				menu_chorded = true;
+			/* ChaOS: MENU+F1 is the launcher's (Muse and Lore over the
+			 * game): said, and that F1 rewinds nothing until it has been
+			 * let go of */
+			if (!(buttons & DIATOM_BIT(DIATOM_BTN_F1))) f1_chord = false;
+			if ((buttons & DIATOM_BIT(DIATOM_BTN_MENU)) && (pressed & DIATOM_BIT(DIATOM_BTN_F1))) {
+				f1_chord = true;
+				if (diatom_proto_connected()) diatom_proto_send("HOTKEY\tkey=player");
+			}
 			/* ChaOS: MENU+SELECT, save and quit: the game's resume state
 			 * and its own save are written on the way out, as for Quit in
 			 * the menu, and the launcher is back on the shelf */
@@ -2508,6 +2519,8 @@ static int run_session_inner(const diatom_session *sn)
 					 * goes straight to retro_run - recording the latch without
 					 * applying it would leak the button on exactly the frame this
 					 * exists to protect. */
+					/* an F1 still down closed the launcher's player: no rewind */
+					f1_chord = (prev_buttons & DIATOM_BIT(DIATOM_BTN_F1)) != 0;
 					held_at_entry = prev_buttons;
 					diatom_env_suppress(held_at_entry);
 					continue;

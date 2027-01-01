@@ -28,4 +28,8 @@ bool diatom_levels_set(diatom_level_kind kind, int index, int count);
  * the launcher's pace. */
 void diatom_levels_frame(void);
 
+/* ChaOS: a volume key was pressed while the sound is muted, since last asked.
+ * It moves nothing then: the launcher's slider mutes, and it says so. */
+bool diatom_levels_muted_press(void);
+
 #endif /* DIATOM_LEVELS_H */

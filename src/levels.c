@@ -96,6 +96,15 @@ static const struct {
 #define LEVEL_KEYS (sizeof level_keys / sizeof level_keys[0])
 
 static uint64_t g_next_us[LEVEL_KEYS];   /* when a held key next repeats; 0 is not held */
+static bool     g_muted_press;
+
+bool diatom_levels_muted_press(void)
+{
+	bool was = g_muted_press;
+
+	g_muted_press = false;
+	return was;
+}
 
 void diatom_levels_frame(void)
 {
@@ -106,6 +115,13 @@ void diatom_levels_frame(void)
 	for (i = 0; i < LEVEL_KEYS; i++) {
 		if (!(held & level_keys[i].key)) {
 			g_next_us[i] = 0;
+			continue;
+		}
+		/* ChaOS: muted, a volume key does nothing but say so, once a
+		 * press; still held as the sound comes back, it waits for the next */
+		if (level_keys[i].kind == DIATOM_LEVEL_VOLUME && diatom_port_mute_get()) {
+			if (!g_next_us[i]) g_muted_press = true;
+			g_next_us[i] = UINT64_MAX;
 			continue;
 		}
 		if (!now) now = diatom_port_now_us();

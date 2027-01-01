@@ -161,7 +161,7 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-savefail check-core check-options check-ptdrift check-ptpre check-ptneon check-shaders check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs check-pages
+check: check-seam check-cheevos check-proto check-port check-stateplane check-rewind check-cheats check-zip check-save check-savefail check-core check-options check-ptdrift check-ptpre check-ptneon check-shaders check-rewind-end check-holddark check-romerror check-corelog check-cpufreq check-statekeys check-sticks check-crts-fields check-analog-press check-audio-idle check-audioidle check-padreset check-discs check-pages check-levels
 
 # The checks that run without SDL, built with AddressSanitizer and
 # UndefinedBehaviorSanitizer into build/asan, so an overrun, a use after free
@@ -349,6 +349,12 @@ check-rewind-end: $(STUB)
 check-audioidle: $(STUB)
 	$(FRESH_IF_BUILT)
 	@python3 test/audioidle.py
+
+# ChaOS: the volume keys while muted (test/levels_test.c)
+check-levels:
+	@mkdir -p build/desktop
+	@$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Iinclude -Isrc -o build/desktop/levels-test test/levels_test.c
+	@./build/desktop/levels-test
 
 # ChaOS: the state chords and Undo Load (test/statekeys.py)
 check-statekeys: $(STUB)

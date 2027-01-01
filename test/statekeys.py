@@ -124,6 +124,12 @@ try:
     ck(not any(c in seen for c in "LR<>"),
        "none of L1, R1, Left or Right reached the game while MENU was down")
 
+    # MENU+F1, the launcher's player over the game: said once, and no rewind
+    n4 = len(got)
+    out = hold("MENU") + hold("MENU", "F1", t=1.5) + hold("F1", t=1.0) + hold()
+    ck([l for l in out if l.startswith("HOTKEY")] == ["HOTKEY\tkey=player"], "MENU+F1 says player, once")
+    ck(not any(l.startswith(("REWINDING", "PAUSED")) for l in got[n4:]), "and neither rewinds, held on after MENU, nor opens the menu")
+
     # Held through MENU's release: still hidden until let go, then the game's
     n1 = len(game_saw())
     hold("MENU"); hold("MENU", "L1"); hold("L1")
