@@ -204,6 +204,13 @@ try:
     ck(any(l.startswith("ERROR\tcode=undo_failed") for l in drain(0.4)),
        "the next game has nothing to undo")
     send("STOP"); drain(0.8)
+
+    # Home as Go Home: the game ends, saved, as MENU+SELECT ends it
+    send(f"RUN\tcore={STUB}\texit_state={tmp}/exit.state"); drain(1.0)
+    send("SETHOME\tvalue=home"); drain(0.2)
+    out = hold("HOME", t=1.0) + hold()
+    ck([l for l in out if l.startswith("EXIT")] == ["EXIT\treason=user"], "Home as Go Home ends the game, once")
+    ck(os.path.exists(f"{tmp}/exit.state") and frame_of(f"{tmp}/exit.state") > 0, "and it is saved")
 finally:
     p.terminate(); p.wait()
     lf.close()
