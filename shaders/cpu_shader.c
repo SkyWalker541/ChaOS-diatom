@@ -74,6 +74,7 @@ struct cs_band {
 	pt_band   *pt;
 	crts_band *crt;
 	tv_band   *tv;
+	reflect_band *reflect;
 	dot_band  *dot;
 	uint32_t  *lines[2];     /* CS_SHARP, CS_SMOOTH: two game lines, made ready to scale */
 	int        at[2];        /* which, or -1 */
@@ -666,6 +667,7 @@ void cs_band_destroy(cs_band *b)
 	pt_band_destroy(b->pt);
 	crts_band_destroy(b->crt);
 	tv_band_destroy(b->tv);
+	reflect_band_destroy(b->reflect);
 	dot_band_destroy(b->dot);
 	free(b->lines[0]);
 	free(b->lines[1]);
@@ -694,7 +696,8 @@ int cs_render_rows(const cs_ctx *c, cs_band *b, int y0, int y1,
 		if (!b->tv && !(b->tv = tv_band_create())) return -1;
 		return tv_rows(c->tv, b->tv, y0, y1, rows, pitch, fmt);
 	case CS_REFLECT:
-		return reflect_rows(c->reflect, y0, y1, rows, pitch, fmt);
+		if (!b->reflect && !(b->reflect = reflect_band_create())) return -1;
+		return reflect_rows(c->reflect, b->reflect, y0, y1, rows, pitch, fmt);
 	case CS_GRID:
 		return lcdgrid_rows(c->grid, y0, y1, rows, pitch, fmt);
 	case CS_DOT:

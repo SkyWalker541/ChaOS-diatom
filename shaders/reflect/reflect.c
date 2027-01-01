@@ -13,6 +13,8 @@ const sh_param reflect_params[REFLECT_NPARAMS] = {
 	[REFLECT_GRID]     = { "reflect_grid",     1.0f, 0.0f, 1.5f, 0.05f },
 	[REFLECT_CONTRAST] = { "reflect_contrast", 1.0f, 0.5f, 1.0f, 0.05f },
 	[REFLECT_SPARKLE]  = { "reflect_sparkle",  1.0f, 0.0f, 2.0f, 0.1f },
+	/* where the shadow lands: up right, up left, down right, down left */
+	[REFLECT_DIRECTION] = { "reflect_direction", 3.0f, 0.0f, 3.0f, 1.0f },
 };
 
 /* The screens of one color. Ink has a depth, 0 to 1: a dot's is `gain` of how
@@ -43,10 +45,59 @@ struct tint {
 	int deep;
 };
 
-#define ONE 1024           /* a depth of ink, and a share */
-#define RUN 128            /* screen pixels worked on at a time */
-#define WIDE 2048          /* the widest game picture */
+#define WIDE  2048         /* the widest picture, the game's or the screen's */
+#define ONE   32767        /* a depth of ink, a share: 1, in 16 bits */
+#define ROOM  (WIDE + 16)  /* and eight at a time can go past it */
 #define STARS 64           /* the sparkle's, a tile of it */
+
+/* Eight shares at a time. a times b, rounded, is one instruction on the
+ * Brick's processor (sqrdmulh), which a compiler doesn't find in plain C, so
+ * it is asked for; the other is the same number on any computer, and what
+ * the checks compare. */
+typedef int16_t v8 __attribute__((vector_size(16)));
+typedef int16_t v8u __attribute__((vector_size(16), aligned(2), may_alias));
+#define GET(p) ((v8)*(const v8u *)(p))
+#define PUT(p, v) (*(v8u *)(p) = (v8u)(v))
+#define ALL(x) ((v8){ 0 } + (int16_t)(x))
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+static inline v8 mul(v8 a, v8 b) { return (v8)vqrdmulhq_s16((int16x8_t)a, (int16x8_t)b); }
+static inline v8 least(v8 a, v8 b) { return (v8)vminq_s16((int16x8_t)a, (int16x8_t)b); }
+static inline v8 most(v8 a, v8 b) { return (v8)vmaxq_s16((int16x8_t)a, (int16x8_t)b); }
+static inline v8 plus(v8 a, v8 b) { return (v8)vqaddq_s16((int16x8_t)a, (int16x8_t)b); }   /* 1 at most */
+static inline v8 apart(v8 a, v8 b) { return (v8)vabdq_s16((int16x8_t)a, (int16x8_t)b); }
+#else
+static inline v8 mul(v8 a, v8 b)
+{
+	v8 o;
+	int i;
+
+	for (i = 0; i < 8; i++) o[i] = (int16_t)(((((int32_t)a[i] * b[i]) >> 14) + 1) >> 1);
+	return o;
+}
+static inline v8 plus(v8 a, v8 b)
+{
+	v8 o;
+	int i;
+
+	for (i = 0; i < 8; i++) { const int v = a[i] + b[i]; o[i] = (int16_t)(v > ONE ? ONE : v < -ONE - 1 ? -ONE - 1 : v); }
+	return o;
+}
+static inline v8 least(v8 a, v8 b) { v8 m = a < b; return (a & m) | (b & ~m); }
+static inline v8 most(v8 a, v8 b) { v8 m = a > b; return (a & m) | (b & ~m); }
+static inline v8 apart(v8 a, v8 b) { return most(a, b) - least(a, b); }
+#endif
+/* x x (3 - 2 x), the same way: an ease from 0 to 1 */
+static inline v8 eased(v8 s)
+{
+	v8 q = mul(s, s);
+
+	return most(q + 2 * mul(q, ALL(ONE) - s), ALL(0));
+}
+/* and one of each */
+#define MUL(a, b) ((int16_t)(((((int32_t)(a) * (b)) >> 14) + 1) >> 1))
+#define LESS(a, b) ((a) < (b) ? (a) : (b))
+#define MORE(a, b) ((a) > (b) ? (a) : (b))
 
 /* The light of each of a channel's 32 steps, as the two screens have them */
 static const float RAMP_LIME[32] = {
@@ -66,31 +117,49 @@ static const struct tint TINT[2] = {
 	  { 1.566f, 1.406f, 1.334f }, .055f, RAMP_RAINBOW, 1 },
 };
 
-/* A color of the game's as the screen has it, kept from frame to frame: the
- * roots and powers in one are too slow to work out at every pixel */
-#define SEEN 2048
-struct seen { uint32_t px; uint16_t v[6]; float gate; };
+/* A color of the game's as the screen has it, worked out once each and kept:
+ * there are 32768 of them, and a picture has a few hundred */
+typedef struct {
+	int16_t p[3], q[3];    /* by how lit it is (t, 1 is 16384): p + q t, in 32nds of the screen's 255 */
+	int16_t ink, cast;     /* its depth of ink; the root of its light, which is what casts a shadow */
+	int16_t gate;          /* how near white */
+	int16_t star;          /* t of a sparkling pixel */
+	int16_t known;
+} hue;
 
 struct reflect_ctx {
 	float p[REFLECT_NPARAMS];
 	int w, h, ow, oh, ready;
-	uint16_t *ink;         /* each game pixel's depth of ink, with one all round it for what is past the edge */
-	uint16_t *cast;        /* and what casts its shadow: the same, or in color the root of its light,
-	                        * which is what is blended between two */
-	uint16_t *lin[3];      /* in color: its light over black, of 4096 */
-	uint16_t *keep;        /* how much of the shadow on it is kept, of ONE */
-	uint16_t *star;        /* its light in a sparkling pixel, of ONE */
+	int16_t *ink;          /* each game pixel's depth of ink, with one all round it for what is past the edge */
+	int16_t *cast;         /* and what casts its shadow: the same, or in color the root of its light */
+	uint16_t *id;          /* in color: which color it is */
+	hue *hues;             /* and those, by that */
+	const uint32_t *src;
+	size_t src_pitch;
 	int *xs, *ys;          /* the game pixel a screen column, row is in */
-	uint16_t *xg, *yg;     /* how much of it is the gap before one, of 256 */
+	int16_t *xg, *yg;      /* how much of it is the gap before one */
 	int *xc, *yc;          /* the nearer of the two game pixels its shadow comes from */
-	uint16_t *xf, *yf;     /* and how much of the other, of 256 */
-	struct seen *seen;     /* by color; px past 24 bits for none yet */
+	int16_t *xf, *yf;      /* and how much of the other */
 	double ax, ay;         /* how much of a game pixel the gaps are */
-	uint8_t stars[STARS * STARS];
-	int black[3], dull, gain;
-	uint8_t shown[4096];   /* light as the screen's value */
-	uint16_t up[256], down[256];   /* Rainbow's end: by how light it is, a share and a loss */
+	int16_t stars[STARS * STARS];  /* all ones, or none */
+	int16_t lit, gain;     /* t of a plain pixel; ink's by light */
+	int16_t gap[257];      /* the light a gap leaves, the 2.2nd root of it, by 256ths of it */
+	int16_t gx, gy;        /* how much a gap of each way takes */
 };
+
+/* What a band works in: a game row, and a screen row of it */
+struct reflect_band {
+	int16_t pad[3][4][ROOM + 2];   /* three game rows: red, green, blue, light */
+	int16_t keep[ROOM];
+	int16_t s0[ROOM], s1[ROOM];    /* the two rows a shadow comes from, across the screen */
+	int16_t a[12][ROOM];           /* what is the same for each screen row of a game row */
+	int16_t t[ROOM], r[ROOM], g[ROOM], b[ROOM];
+};
+
+reflect_band *reflect_band_create(void) { return calloc(1, sizeof(reflect_band)); }
+void reflect_band_destroy(reflect_band *b) { free(b); }
+
+static int16_t q15(double v) { return (int16_t)(v >= 1 ? ONE : v <= -1 ? -ONE : lrint(v * ONE)); }
 
 reflect_ctx *reflect_create(void)
 {
@@ -105,29 +174,17 @@ reflect_ctx *reflect_create(void)
 	/* one screen pixel in ten sparkles */
 	for (i = 0; i < STARS * STARS; i++) {
 		n ^= n << 13; n ^= n >> 17; n ^= n << 5;
-		c->stars[i] = (n >> 16) % 10 == 0;
-	}
-	for (i = 0; i < 4096; i++) c->shown[i] = (uint8_t)(255 * powf((float)i / 4095, 1 / 2.2f) + 0.5f);
-	for (i = 0; i < 256; i++) {
-		float y = (float)i / 255, t = (y - 0.19f) / 0.30f;
-
-		t = t < 0 ? 0 : t > 1 ? 1 : t;
-		c->up[i] = (uint16_t)(ONE * (0.8f + 0.2f * t * t * (3 - 2 * t)) + 0.5f);
-		c->down[i] = (uint16_t)(y < 0.32f ? 255 * ONE / 4 * 0.28f * (0.32f - y) : 0);
+		c->stars[i] = (n >> 16) % 10 ? 0 : -1;
 	}
 	return c;
 }
 
 static void drop(reflect_ctx *c)
 {
-	int i;
-
-	free(c->seen); c->seen = NULL;
-	free(c->ink); free(c->cast); free(c->keep); free(c->star);
-	for (i = 0; i < 3; i++) { free(c->lin[i]); c->lin[i] = NULL; }
+	free(c->ink); free(c->cast); free(c->id); free(c->hues);
 	free(c->xs); free(c->ys); free(c->xg); free(c->yg);
 	free(c->xc); free(c->yc); free(c->xf); free(c->yf);
-	c->ink = c->cast = c->keep = c->star = NULL;
+	c->ink = c->cast = NULL; c->id = NULL; c->hues = NULL;
 	c->xs = c->ys = c->xc = c->yc = NULL;
 	c->xg = c->yg = c->xf = c->yf = NULL;
 	c->w = 0;
@@ -151,18 +208,18 @@ void reflect_set_params(reflect_ctx *c, const float *v)
 		c->p[i] = x > reflect_params[i].max ? reflect_params[i].max : x >= reflect_params[i].min ? x : reflect_params[i].min;
 	}
 	c->ready = 0;
-	c->ow = 0;             /* the shadow's offset is in the tables */
+	c->ow = 0;             /* the shadow's offset is in the tables, and the rest in the colors */
 }
 
 /* One way's tables: n screen pixels over m game ones, the shadow from `off`
  * game pixels along */
-static int axis(int **at, uint16_t **gap, int **from, uint16_t **part, double *area, int n, int m, double off)
+static int axis(int **at, int16_t **gap, int **from, int16_t **part, double *area, int n, int m, double off)
 {
 	const double s = (double)n / m, line = s >= 3 ? 1.0 : s / 3;    /* a gap is a screen pixel, or a third */
 	int i;
 
-	*at = malloc(sizeof **at * (size_t)n); *gap = malloc(sizeof **gap * (size_t)n);
-	*from = malloc(sizeof **from * (size_t)n); *part = malloc(sizeof **part * (size_t)n);
+	*at = malloc(sizeof **at * (size_t)n); *gap = calloc((size_t)n + 8, sizeof **gap);
+	*from = malloc(sizeof **from * (size_t)n); *part = calloc((size_t)n + 8, sizeof **part);
 	if (!*at || !*gap || !*from || !*part) return -1;
 	*area = line / s;
 	for (i = 0; i < n; i++) {
@@ -177,7 +234,7 @@ static int axis(int **at, uint16_t **gap, int **from, uint16_t **part, double *a
 			a = j * s > i ? j * s : i; b = j * s + line < i + 1 ? j * s + line : i + 1;
 			if (b > a) over += b - a;
 		}
-		(*gap)[i] = (uint16_t)((over < 1 ? over : 1) * 256 + 0.5);
+		(*gap)[i] = over > 1e-6 ? q15(over) : 0;
 		/* between the two game pixels whose middles are either side of it;
 		 * one past the edge is the edge's, as the planes have it (+ 1) */
 		e = (i + 0.5) / s + off + 0.5;
@@ -185,19 +242,9 @@ static int axis(int **at, uint16_t **gap, int **from, uint16_t **part, double *a
 		if (e > m + 1) e = m + 1;
 		j = (int)e; if (j > m) j = m;
 		(*from)[i] = j;
-		(*part)[i] = (uint16_t)((e - j) * 256 + 0.5);
+		(*part)[i] = q15(e - j);
 	}
 	return 0;
-}
-
-static int lum(int r, int g, int b) { return (r * 54 + g * 183 + b * 19) >> 8; }
-
-static int apart(uint32_t a, uint32_t b)
-{
-	int r = abs((int)(a >> 16 & 255) - (int)(b >> 16 & 255)), g = abs((int)(a >> 8 & 255) - (int)(b >> 8 & 255));
-	int u = abs((int)(a & 255) - (int)(b & 255));
-
-	return r > g ? r > u ? r : u : g > u ? g : u;
 }
 
 static float ease(float a, float b, float x)
@@ -207,39 +254,8 @@ static float ease(float a, float b, float x)
 	return x * x * (3 - 2 * x);
 }
 
-/* A detail a pixel or two wide, an eye or a letter's stroke: both its
- * neighbours some way are lighter than it, or both darker, or both another
- * color. A shadow over one would smudge it. 0 to 1 */
-static float detail(const uint32_t *src, int w, int h, size_t pitch, int x, int y)
-{
-	static const int8_t WAY[4][2] = { { 1, 0 }, { 0, 1 }, { 1, 1 }, { 1, -1 } };
-#define AT(X, Y) src[(size_t)((Y) < 0 ? 0 : (Y) > h - 1 ? h - 1 : (Y)) * pitch + (size_t)((X) < 0 ? 0 : (X) > w - 1 ? w - 1 : (X))]
-#define LUM(C) lum((int)((C) >> 16 & 255), (int)((C) >> 8 & 255), (int)((C) & 255))
-	const uint32_t c = AT(x, y);
-	const int l = LUM(c);
-	float most = 0;
-	int i;
-
-	for (i = 0; i < 4; i++) {
-		uint32_t a = AT(x - WAY[i][0], y - WAY[i][1]), b = AT(x + WAY[i][0], y + WAY[i][1]);
-		int p, q, t;
-		float hue;
-
-		if (a == c || b == c) continue;
-		p = LUM(a) - l; q = LUM(b) - l;
-		t = p > 0 && q > 0 ? p < q ? p : q : p < 0 && q < 0 ? p > q ? -p : -q : 0;
-		p = apart(c, a); q = apart(c, b);
-		hue = (float)(p < q ? p : q) * (1 - ease(0.10f * 255, 0.32f * 255, (float)apart(a, b)));
-		if ((float)t > most) most = (float)t;
-		if (hue > most) most = hue;
-	}
-	return ease(0.12f * 255, 0.32f * 255, most);
-#undef AT
-#undef LUM
-}
-
 /* The ring round a plane, past the picture's edge */
-static void ring(uint16_t *p, int w, int h, uint16_t v)
+static void ring(int16_t *p, int w, int h, int16_t v)
 {
 	const int W = w + 2;
 	int i;
@@ -248,235 +264,408 @@ static void ring(uint16_t *p, int w, int h, uint16_t v)
 	for (i = 0; i < h + 2; i++) p[i * W] = p[i * W + w + 1] = v;
 }
 
-static void begin_tint(reflect_ctx *c, const struct tint *t, const uint32_t *src, size_t pitch)
+/* How much light the gaps of a screen take, which its dots give back */
+static float dull(const reflect_ctx *c, const struct tint *t, float *gx, float *gy)
 {
-	const int w = c->w, h = c->h, W = w + 2;
-	const float con = c->p[REFLECT_CONTRAST], grid = c->p[REFLECT_GRID], spark = t->sparkle * c->p[REFLECT_SPARKLE];
-	const float ax = (float)c->ax, ay = (float)c->ay;
-	float gx = t->gap[0] * grid, gy = t->gap[1] * grid, most, loss, dull, lift[3], whole;
-	float ramp[256], floor;
-	int x, y, i;
+	const float ax = (float)c->ax, ay = (float)c->ay, grid = c->p[REFLECT_GRID];
+	float loss;
 
-	gx = gx < 1 ? gx : 1; gy = gy < 1 ? gy : 1;
-	most = gx > gy ? gx : gy;
-	/* the dots are lit by what the gaps take, and the picture is no darker for them */
-	loss = ax * (1 - ay) * gx + ay * (1 - ax) * gy + ax * ay * (t->deep ? gx + gy - (gx < gy ? gx : gy) : most);
-	dull = (1 - spark) / (1 - loss);
-	c->dull = (int)((t->sparkle > 0 ? dull : 1 / (1 - loss)) * ONE + 0.5f);
-	for (i = 0; i < 3; i++) {
-		lift[i] = powf(t->lift[i], 2.2f);
-		c->black[i] = (int)(t->black[i] * lift[i] * 4095 + 0.5f);
-	}
-	for (i = 0; i < 256; i++) {
-		float e = (float)(i >> 3);      /* a channel's 32 steps, however it was widened */
-		int k;
-
-		/* less contrast is a black that isn't one */
-		e = 31 - (31 - e) * con;
-		k = (int)e;
-		ramp[i] = k >= 31 ? 1 : t->ramp[k] + (t->ramp[k + 1] - t->ramp[k]) * (e - (float)k);
-	}
-	whole = 0.2126f * (t->white[0] - t->black[0]) + 0.7152f * (t->white[1] - t->black[1]) + 0.0722f * (t->white[2] - t->black[2]);
-	floor = 0.2126f * t->black[0] + 0.7152f * t->black[1] + 0.0722f * t->black[2];
-	c->gain = (int)(0.857f * (1 + floor / whole) * ONE + 0.5f);
-	for (y = 0; y < h; y++) {
-		const uint32_t *in = src + (size_t)y * pitch;
-		uint16_t *ink = c->ink + (size_t)((y + 1) * W + 1), *cast = c->cast + (size_t)((y + 1) * W + 1);
-
-		for (x = 0; x < w; x++) {
-			const uint32_t px = in[x] & 0xFFFFFF;
-			const size_t at = (size_t)y * (size_t)w + (size_t)x;
-			float d;
-
-			struct seen *e = &c->seen[(px >> 3 ^ px >> 8 ^ px >> 13 ^ px >> 19) % SEEN];
-
-			if (e->px != px) {
-				const float in3[3] = { ramp[px >> 16], ramp[px >> 8 & 255], ramp[px & 255] };
-				float l[3], tone = 0, peak = 0, least = 1, n, mid;
-
-				for (i = 0; i < 3; i++) {
-					const float span = t->white[i] - t->black[i];
-					float q = t->from[i][0] * in3[0] + t->from[i][1] * in3[1] + t->from[i][2] * in3[2];
-
-					l[i] = q < 0 ? 0 : q > span ? span : q;
-					tone += l[i] * (i == 0 ? 0.2126f : i == 1 ? 0.7152f : 0.0722f);
-					if (l[i] + t->black[i] > peak) peak = l[i] + t->black[i];
-					if (l[i] / span < least) least = l[i] / span;
-				}
-				tone /= whole; tone = tone < 1 ? tone : 1;
-				n = 0.857f * (1 - tone) + 0.03f;
-				mid = powf(1 + t->mid * 4 * tone * (1 - tone), 2.2f);
-				for (i = 0; i < 3; i++) e->v[i] = (uint16_t)(l[i] * lift[i] * mid * 4095 + 0.5f);
-				e->v[3] = (uint16_t)(n * ONE + 0.5f);
-				e->v[5] = (uint16_t)(sqrtf((tone * whole + floor) / (whole + floor)) * ONE + 0.5f);
-				d = (1 + 9 * spark) / (1 - loss);
-				d += (1.40f * (1 + 9 * spark) / (1 + 9 * t->sparkle) - d) * ease(0.54f, 0.70f, peak);
-				e->v[4] = (uint16_t)((t->sparkle > 0 ? d : 1 / (1 - loss)) * ONE + 0.5f);
-				e->gate = ease(0.45f, 0.80f, least);
-				e->px = px;
-			}
-			for (i = 0; i < 3; i++) c->lin[i][at] = e->v[i];
-			ink[x] = e->v[3]; cast[x] = e->v[5];
-			c->star[at] = e->v[4];
-			d = detail(src, w, h, pitch, x, y);
-			c->keep[at] = (uint16_t)((1 - d * (0.35f + 0.65f * e->gate)) * ONE + 0.5f);
-		}
-	}
-	ring(c->ink, w, h, 0);
-	ring(c->cast, w, h, ONE);
+	*gx = LESS(t->gap[0] * grid, 1); *gy = LESS(t->gap[1] * grid, 1);
+	loss = ax * (1 - ay) * *gx + ay * (1 - ax) * *gy + ax * ay * (t->deep ? *gx + *gy - LESS(*gx, *gy) : MORE(*gx, *gy));
+	return 1 / (1 - loss);
 }
 
-static void begin_mono(reflect_ctx *c, const struct mono *m, const uint32_t *src, size_t pitch)
+/* The screen's 255 for a light, as it ends: Rainbow's whites and its deeper black */
+static void shown(const struct tint *t, const float *l, float mid, float m, float *out)
 {
-	const int w = c->w, h = c->h, W = w + 2;
-	uint16_t depth[256];
-	int x, y, i;
+	float y = 0;
+	int i;
 
-	for (i = 0; i < 256; i++) {
-		float n = m->gain * c->p[REFLECT_CONTRAST] * (float)(255 - i) / 255 + m->rest;
+	for (i = 0; i < 3; i++) {
+		float v = powf(LESS(t->black[i] + l[i] * m, 1), 1 / 2.2f) * t->lift[i] * mid;
 
-		depth[i] = (uint16_t)((n < 1 ? n : 1) * ONE + 0.5f);
+		out[i] = LESS(v, 1);
+		y += out[i] * (i == 0 ? 0.2126f : i == 1 ? 0.7152f : 0.0722f);
 	}
-	for (y = 0; y < h; y++) {
-		const uint32_t *in = src + (size_t)y * pitch;
-		uint16_t *ink = c->ink + (size_t)((y + 1) * W + 1), *cast = c->cast + (size_t)((y + 1) * W + 1);
-
-		for (x = 0; x < w; x++) {
-			ink[x] = depth[((in[x] >> 16 & 255) + (in[x] >> 8 & 255) + (in[x] & 255)) / 3];
-			cast[x] = ink[x];
-		}
+	for (i = 0; i < 3; i++) {
+		if (t->deep) out[i] = out[i] * (0.8f + 0.2f * ease(0.19f, 0.49f, y)) - (y < 0.32f ? 0.28f * (0.32f - y) : 0);
+		out[i] = out[i] > 0 ? out[i] * 255 : 0;
 	}
-	ring(c->ink, w, h, m->edge ? depth[0] : depth[255]);
-	ring(c->cast, w, h, m->edge ? depth[0] : 0);
+}
+
+/* A color: its light by the screen's own, and a line through what it shows
+ * in full light and in a shadow. Between the two the line is within a level
+ * or so of the curve, and is three multiplications where that was a table */
+static void learn(const reflect_ctx *c, const struct tint *t, hue *u, int id, float lit)
+{
+	const float con = c->p[REFLECT_CONTRAST], spark = t->sparkle * c->p[REFLECT_SPARKLE];
+	const float floor = 0.2126f * t->black[0] + 0.7152f * t->black[1] + 0.0722f * t->black[2];
+	const float whole = 0.2126f * t->white[0] + 0.7152f * t->white[1] + 0.0722f * t->white[2] - floor;
+	const float m1 = lit * (1 - spark), m0 = m1 * 0.45f, t1 = powf(m1, 1 / 2.2f), t0 = powf(m0, 1 / 2.2f);
+	float in[3], l[3], hi[3], lo[3], tone = 0, peak = 0, least = 1, mid, star;
+	int i;
+
+	for (i = 0; i < 3; i++) {
+		/* less contrast is a black that isn't one */
+		const float e = 31 - (31 - (float)(id >> (10 - 5 * i) & 31)) * con;
+		const int k = (int)e;
+
+		in[i] = k >= 31 ? 1 : t->ramp[k] + (t->ramp[k + 1] - t->ramp[k]) * (e - (float)k);
+	}
+	for (i = 0; i < 3; i++) {
+		const float span = t->white[i] - t->black[i];
+		const float v = t->from[i][0] * in[0] + t->from[i][1] * in[1] + t->from[i][2] * in[2];
+
+		l[i] = v < 0 ? 0 : LESS(v, span);
+		tone += l[i] * (i == 0 ? 0.2126f : i == 1 ? 0.7152f : 0.0722f);
+		peak = MORE(peak, l[i] + t->black[i]);
+		least = LESS(least, l[i] / span);
+	}
+	tone = LESS(tone / whole, 1);
+	mid = 1 + t->mid * 4 * tone * (1 - tone);
+	shown(t, l, mid, m1, hi); shown(t, l, mid, m0, lo);
+	for (i = 0; i < 3; i++) {
+		const float q = (hi[i] - lo[i]) / (t1 - t0);
+
+		u->q[i] = (int16_t)lrintf(LESS(q, 500) * 64);      /* (with t's 16384 and MUL, 32nds) */
+		u->p[i] = (int16_t)lrintf((hi[i] - q * t1) * 32);
+	}
+	u->ink = q15(0.857 * (1 - tone) + 0.03);
+	u->cast = q15(sqrt((tone * whole + floor) / (whole + floor)));
+	u->gate = q15(ease(0.45f, 0.80f, least));
+	/* a sparkle, and more of one on white */
+	star = lit * (1 + 9 * spark);
+	if (t->sparkle > 0) star += (1.40f * (1 + 9 * spark) / (1 + 9 * t->sparkle) - star) * ease(0.54f, 0.70f, peak);
+	u->star = (int16_t)LESS(lrintf(powf(MORE(star, 0), 1 / 2.2f) * 16384), ONE);
+	u->known = 1;
 }
 
 int reflect_begin(reflect_ctx *c, const uint32_t *src, int w, int h, size_t pitch, int ow, int oh)
 {
-	const int k = (int)(c->p[REFLECT_SCREEN] + 0.5f);
+	const int k = (int)(c->p[REFLECT_SCREEN] + 0.5f), W = w + 2;
 	const size_t n = (size_t)w * (size_t)h, N = (size_t)(w + 2) * (size_t)(h + 2);
+	const int way = (int)(c->p[REFLECT_DIRECTION] + 0.5f);
 	const double off = c->p[REFLECT_OFFSET];
-	int i;
+	int x, y, i;
 
 	c->ready = 0;
-	if (w <= 0 || h <= 0 || ow < 1 || oh < 1 || w > WIDE) return -1;
+	if (w <= 0 || h <= 0 || ow < 1 || oh < 1 || w > WIDE || ow > WIDE) return -1;
 	if (w != c->w || h != c->h || ow != c->ow || oh != c->oh) {
 		drop(c);
 		c->ink = malloc(sizeof *c->ink * N); c->cast = malloc(sizeof *c->cast * N);
-		c->keep = malloc(sizeof *c->keep * n); c->star = malloc(sizeof *c->star * n);
-		for (i = 0; i < 3; i++) c->lin[i] = malloc(sizeof *c->lin[i] * n);
-		c->seen = malloc(sizeof *c->seen * SEEN);
-		for (i = 0; c->seen && i < SEEN; i++) c->seen[i].px = 0xFFFFFFFFu;
-		if (!c->seen || !c->ink || !c->cast || !c->keep || !c->star || !c->lin[0] || !c->lin[1] || !c->lin[2] ||
-		    axis(&c->xs, &c->xg, &c->xc, &c->xf, &c->ax, ow, w, off) ||
-		    axis(&c->ys, &c->yg, &c->yc, &c->yf, &c->ay, oh, h, -off)) { drop(c); return -1; }
+		c->id = malloc(sizeof *c->id * n);
+		if (k >= REFLECT_LIME) c->hues = calloc(32768, sizeof *c->hues);
+		if (!c->ink || !c->cast || !c->id || (k >= REFLECT_LIME && !c->hues) ||
+		    axis(&c->xs, &c->xg, &c->xc, &c->xf, &c->ax, ow, w, way & 1 ? off : -off) ||
+		    axis(&c->ys, &c->yg, &c->yc, &c->yf, &c->ay, oh, h, way & 2 ? -off : off)) { drop(c); return -1; }
 		c->w = w; c->h = h; c->ow = ow; c->oh = oh;
 	}
-	if (k < REFLECT_LIME) begin_mono(c, &MONO[k], src, pitch);
-	else begin_tint(c, &TINT[k - REFLECT_LIME], src, pitch);
+	c->src = src; c->src_pitch = pitch;
+	if (k < REFLECT_LIME) {
+		const struct mono *m = &MONO[k];
+		int16_t depth[256];
+
+		for (i = 0; i < 256; i++) depth[i] = q15(m->gain * c->p[REFLECT_CONTRAST] * (255 - i) / 255 + m->rest);
+		for (y = 0; y < h; y++) {
+			const uint32_t *in = src + (size_t)y * pitch;
+			int16_t *ink = c->ink + (size_t)((y + 1) * W + 1);
+
+			for (x = 0; x < w; x++) ink[x] = depth[((in[x] >> 16 & 255) + (in[x] >> 8 & 255) + (in[x] & 255)) * 21846u >> 16];
+		}
+		memcpy(c->cast, c->ink, sizeof *c->cast * N);
+		ring(c->ink, w, h, m->edge ? depth[0] : depth[255]);
+		ring(c->cast, w, h, m->edge ? depth[0] : 0);
+	} else {
+		const struct tint *t = &TINT[k - REFLECT_LIME];
+		const float floor = 0.2126f * t->black[0] + 0.7152f * t->black[1] + 0.0722f * t->black[2];
+		const float whole = 0.2126f * t->white[0] + 0.7152f * t->white[1] + 0.0722f * t->white[2] - floor;
+		float gx, gy, lit = dull(c, t, &gx, &gy);
+
+		c->lit = (int16_t)LESS(lrintf(powf(lit * (1 - t->sparkle * c->p[REFLECT_SPARKLE]), 1 / 2.2f) * 16384), ONE);
+		for (i = 0; i <= 256; i++) c->gap[i] = q15(powf(1 - (float)i / 256, 1 / 2.2f));
+		c->gx = q15(gx); c->gy = q15(gy);
+		c->gain = q15(0.857 * (1 + floor / whole));
+		for (y = 0; y < h; y++) {
+			const uint32_t *in = src + (size_t)y * pitch;
+			uint16_t *id = c->id + (size_t)y * (size_t)w;
+			int16_t *ink = c->ink + (size_t)((y + 1) * W + 1), *cast = c->cast + (size_t)((y + 1) * W + 1);
+
+			for (x = 0; x < w; x++) id[x] = (uint16_t)((in[x] >> 9 & 0x7C00) | (in[x] >> 6 & 0x3E0) | (in[x] >> 3 & 31));
+			for (x = 0; x < w; x++) {
+				hue *u = &c->hues[id[x]];
+
+				if (!u->known) learn(c, t, u, id[x], lit);
+				ink[x] = u->ink; cast[x] = u->cast;
+			}
+		}
+		ring(c->cast, w, h, ONE);
+	}
 	c->ready = 1;
 	return 0;
 }
 
-static int part(float v) { return (int)(v * ONE + (v < 0 ? -0.5f : 0.5f)); }
-
-int reflect_rows(const reflect_ctx *c, int y0, int y1, uint32_t *rows, size_t pitch, const pt_format *fm)
+/* A game row's values across the screen */
+static void spread(int16_t *restrict to, const int16_t *restrict from, const int *restrict xs, int n)
 {
-	const pt_format f = *fm;
-	const int k = (int)(c->p[REFLECT_SCREEN] + 0.5f), W = c->w + 2;
-	const int grid = (int)(c->p[REFLECT_GRID] * 256 + 0.5f);
-	int Y, x, i;
+	int i;
 
+	for (i = 0; i < n; i++) to[i] = from[xs[i]];
+}
+
+/* A row of the plane that casts, across the screen, between its pixels */
+static void across(int16_t *restrict to, const int16_t *restrict from, const int *restrict xc, const int16_t *restrict xf, int n)
+{
+	int16_t o[8], q[8];
+	int i, j;
+
+	for (i = 0; i < n; i += 8) {
+		const int m = LESS(n - i, 8);
+
+		for (j = 0; j < m; j++) { const int x = xc[i + j]; o[j] = from[x]; q[j] = from[x + 1]; }
+		for (; j < 8; j++) o[j] = q[j] = 0;
+		PUT(to + i, GET(o) + mul(GET(q) - GET(o), GET(xf + i)));
+	}
+}
+
+/* DETAIL: a pixel or two wide, an eye or a letter's stroke: both its
+ * neighbours some way are lighter than it, or both darker, or both another
+ * color. A shadow over one would smudge it. What of a shadow each pixel of a
+ * game row keeps. */
+static void details(const reflect_ctx *c, reflect_band *b, int y)
+{
+	static const int8_t WAY[4][2] = { { 1, 0 }, { 0, 1 }, { 1, 1 }, { 1, -1 } };
+	const int w = c->w;
+	const uint16_t *restrict id = c->id + (size_t)y * (size_t)w;
+	const int16_t *restrict r = b->pad[1][0] + 1, *restrict g = b->pad[1][1] + 1, *restrict u = b->pad[1][2] + 1, *restrict l = b->pad[1][3] + 1;
+	int16_t *restrict keep = b->keep;
+	int i, x;
+
+	for (i = 0; i < 3; i++) {
+		const int at = MORE(LESS(y + i - 1, c->h - 1), 0);
+		const uint32_t *restrict in = c->src + (size_t)at * c->src_pitch;
+		int16_t *restrict R = b->pad[i][0], *restrict G = b->pad[i][1], *restrict B = b->pad[i][2], *restrict L = b->pad[i][3];
+
+		for (x = 0; x < w; x++) {
+			R[x + 1] = (int16_t)(in[x] >> 16 & 255); G[x + 1] = (int16_t)(in[x] >> 8 & 255); B[x + 1] = (int16_t)(in[x] & 255);
+		}
+		R[0] = R[1]; G[0] = G[1]; B[0] = B[1]; R[w + 1] = R[w]; G[w + 1] = G[w]; B[w + 1] = B[w];
+		for (x = 0; x < w + 2; x++) L[x] = (int16_t)((uint16_t)(R[x] * 54 + G[x] * 183 + B[x] * 19) >> 8);
+	}
+	memset(keep, 0, sizeof *keep * (size_t)w);
+	for (i = 0; i < 4; i++) {
+		const int dx = WAY[i][0], dy = WAY[i][1];
+		const int16_t (*pa)[ROOM + 2] = (const int16_t (*)[ROOM + 2])b->pad[1 - dy], (*pb)[ROOM + 2] = (const int16_t (*)[ROOM + 2])b->pad[1 + dy];
+		const int16_t *restrict ar = pa[0] + 1 - dx, *restrict ag = pa[1] + 1 - dx, *restrict ab = pa[2] + 1 - dx, *restrict al = pa[3] + 1 - dx;
+		const int16_t *restrict br = pb[0] + 1 + dx, *restrict bg = pb[1] + 1 + dx, *restrict bb = pb[2] + 1 + dx, *restrict bl = pb[3] + 1 + dx;
+
+		for (x = 0; x < w; x += 8) {
+			v8 p = GET(al + x) - GET(l + x), q = GET(bl + x) - GET(l + x), t = most(least(p, q), -most(p, q));
+			v8 d = most(most(apart(GET(ar + x), GET(r + x)), apart(GET(ag + x), GET(g + x))), apart(GET(ab + x), GET(u + x)));
+			v8 e = most(most(apart(GET(br + x), GET(r + x)), apart(GET(bg + x), GET(g + x))), apart(GET(bb + x), GET(u + x)));
+			v8 f = most(most(apart(GET(ar + x), GET(br + x)), apart(GET(ag + x), GET(bg + x))), apart(GET(ab + x), GET(bb + x)));
+
+			/* how unlike each other the two are, from a tenth to a third */
+			f = eased(least(most(f - ALL(25), ALL(0)), ALL(56)) * 585);
+			d = mul(least(d, e) * 128, ALL(ONE) - f) >> 7;
+			PUT(keep + x, most(GET(keep + x), most(t, d)));
+		}
+	}
+	for (x = 0; x < w; x++) b->t[x] = c->hues[id[x]].gate;
+	for (x = 0; x < w; x += 8) {
+		v8 f = eased(least(most(GET(keep + x) - ALL(30), ALL(0)), ALL(52)) * 630);
+
+		PUT(keep + x, ALL(ONE) - mul(f, ALL(11468) + mul(GET(b->t + x), ALL(21299))));
+	}
+}
+
+/* The band's two rows that cast, moved on to screen row Y's */
+static void casters(const reflect_ctx *c, reflect_band *b, int Y, int *have)
+{
+	const int yc = c->yc[Y], W = c->w + 2;
+
+	if (*have == yc) return;
+	if (*have >= 0 && *have + 1 == yc) memcpy(b->s0, b->s1, sizeof *b->s0 * (size_t)c->ow);
+	else across(b->s0, c->cast + (size_t)(yc * W), c->xc, c->xf, c->ow);
+	across(b->s1, c->cast + (size_t)((yc + 1) * W), c->xc, c->xf, c->ow);
+	*have = yc;
+}
+
+static void put(const reflect_band *b, uint32_t *restrict o, int n, const pt_format f)
+{
+	const int16_t *restrict r = b->r, *restrict g = b->g, *restrict u = b->b;
+	int i;
+
+	for (i = 0; i < n; i++) o[i] = sh_pack((uint32_t)r[i], (uint32_t)g[i], (uint32_t)u[i], &f);
+}
+
+/* 32nds to a value of the screen's */
+static inline v8 level(v8 v) { return least(most((v + ALL(16)) >> 5, ALL(0)), ALL(255)); }
+
+static void mono_rows(const reflect_ctx *c, reflect_band *b, int y0, int y1, uint32_t *rows, size_t pitch, const pt_format f)
+{
+	const struct mono *m = &MONO[(int)(c->p[REFLECT_SCREEN] + 0.5f)];
+	const int16_t share = q15(m->share * 2), full = q15(m->full), lit = q15(m->lit), hide = q15(m->hide), seam = q15(m->seam);
+	const int16_t grid = q15(c->p[REFLECT_GRID] / 2), shade = q15(m->shadow * c->p[REFLECT_SHADOW] / 4);
+	const int cross = m->cross, W = c->w + 2, n = c->ow;
+	int16_t pan[3], ink[3];
+	int Y, i, have = -1, ys = -1, was = -1;
+
+	for (i = 0; i < 3; i++) { pan[i] = (int16_t)(m->panel[i] * 32); ink[i] = (int16_t)(m->ink[i] * 32); }
+	for (Y = y0; Y < y1; Y++) {
+		const int16_t yf = c->yf[Y], yg = c->yg[Y];
+
+		casters(c, b, Y, &have);
+		if (c->ys[Y] != ys) {
+			const int16_t *row = c->ink + (size_t)((c->ys[Y] + 1) * W);
+
+			spread(b->a[0], row + 1, c->xs, n); spread(b->a[1], row, c->xs, n); spread(b->a[2], row - W + 1, c->xs, n);
+			ys = c->ys[Y];
+			was = -1;
+		}
+		if (was != yg) {
+			const int16_t *restrict D = b->a[0], *restrict A = b->a[1], *restrict B = b->a[2], *restrict G = c->xg;
+			int16_t *restrict H = b->a[3], *restrict V = b->a[4], *restrict R = b->a[5], *restrict E = b->a[6], *restrict U = b->a[7];
+
+			for (i = 0; i < n; i += 8) {
+				/* the two gaps' ink; across, in a dot's rows and in a gap's; then down */
+				v8 d = GET(D + i), h = GET(G + i), a = mul((d >> 1) + (GET(A + i) >> 1), ALL(share)), g = mul((d >> 1) + (GET(B + i) >> 1), ALL(share));
+				v8 t = d + mul(a - d, h), v;
+
+				t += mul(g + mul((cross ? (a >> 1) + (g >> 1) : ALL(0)) - g, h) - t, ALL(yg));
+				t = mul(t - d, ALL(grid));
+				d = most(plus(d + t, t), ALL(0));
+				/* the ink over a dot hides most of the shadow behind it */
+				PUT(H + i, ALL(ONE) - mul(d, ALL(24575)));
+				v = ALL(lit) - mul(d, ALL(hide));
+				PUT(V + i, v - 2 * mul(v, mul(mul(most(h, ALL(yg)), ALL(seam)), ALL(grid))));
+				t = mul(d, ALL(ONE) - mul(mul(d, d), ALL(full)));
+				PUT(R + i, mul(t, ALL(ink[0]))); PUT(E + i, mul(t, ALL(ink[1]))); PUT(U + i, mul(t, ALL(ink[2])));
+			}
+			was = yg;
+		}
+		{
+			const int16_t *restrict s0 = b->s0, *restrict s1 = b->s1, *restrict H = b->a[3], *restrict V = b->a[4];
+			const int16_t *restrict R = b->a[5], *restrict E = b->a[6], *restrict U = b->a[7];
+			int16_t *restrict r = b->r, *restrict g = b->g, *restrict u = b->b;
+
+			for (i = 0; i < n; i += 8) {
+				v8 s = GET(s0 + i) + mul(GET(s1 + i) - GET(s0 + i), ALL(yf)), v;
+
+				s = least(mul(mul(s, ALL(shade)), GET(H + i)), ALL(8191)) * 4;
+				v = mul(GET(V + i), ALL(ONE) - s);
+				PUT(r + i, level(GET(R + i) + mul(v, ALL(pan[0]))));
+				PUT(g + i, level(GET(E + i) + mul(v, ALL(pan[1]))));
+				PUT(u + i, level(GET(U + i) + mul(v, ALL(pan[2]))));
+			}
+		}
+		put(b, rows + (size_t)(Y - y0) * pitch, n, f);
+	}
+}
+
+static void tint_rows(const reflect_ctx *c, reflect_band *b, int y0, int y1, uint32_t *rows, size_t pitch, const pt_format f)
+{
+	const struct tint *t = &TINT[(int)(c->p[REFLECT_SCREEN] + 0.5f) - REFLECT_LIME];
+	const int16_t shade = q15(0.72 * c->p[REFLECT_SHADOW] / 4), gain = c->gain, lit = c->lit;
+	const int n = c->ow, sparkles = t->sparkle > 0;
+	int Y, i, j, have = -1, ys = -1, was = -1, lights[2] = { -1, -1 };
+	int16_t *T = b->a[11];
+
+	for (Y = y0; Y < y1; Y++) {
+		const int16_t yf = c->yf[Y], yg = c->yg[Y];
+
+		casters(c, b, Y, &have);
+		if (c->ys[Y] != ys) {
+			const uint16_t *restrict id;
+			int16_t v[8] = { 0 };
+			int last = -1;
+
+			ys = c->ys[Y];
+			details(c, b, ys);
+			id = c->id + (size_t)ys * (size_t)c->w;
+			for (i = 0; i < n; i++) {
+				const int x = c->xs[i];
+
+				if (x != last) {
+					const hue *u = &c->hues[id[x]];
+
+					for (j = 0; j < 3; j++) { v[j] = u->p[j]; v[j + 3] = u->q[j]; }
+					v[6] = u->ink; v[7] = u->star;
+					last = x;
+				}
+				b->a[0][i] = v[0]; b->a[1][i] = v[1]; b->a[2][i] = v[2];
+				b->a[3][i] = v[3]; b->a[4][i] = v[4]; b->a[5][i] = v[5];
+				b->a[6][i] = v[6]; b->a[7][i] = v[7]; b->a[8][i] = b->keep[x];
+			}
+			was = -1;
+		}
+		if (was != yg) {
+			const int16_t *restrict D = b->a[6], *restrict K = b->a[8], *restrict G = c->xg;
+			int16_t *restrict F = b->a[9];
+
+			/* a gap's light, which is the same on every row as far into one;
+			 * most are not in one at all, and those are kept apart */
+			T = b->a[yg ? 10 : 11];
+			if (lights[yg != 0] != yg) {
+				const int down = MUL(c->gy, yg);
+
+				for (i = 0; i < n; i++) T[i] = c->gap[(MORE(MUL(c->gx, G[i]), down) + 64) >> 7];
+				lights[yg != 0] = yg;
+			}
+			/* and what the dot in front hides of a shadow, with what is kept of it */
+			for (i = 0; i < n; i += 8)
+				PUT(F + i, mul(ALL(ONE) - mul(mul(GET(D + i), ALL(ONE) - most(GET(G + i), ALL(yg))), ALL(18022)), GET(K + i)));
+			was = yg;
+		}
+		{
+			const int16_t *restrict s0 = b->s0, *restrict s1 = b->s1, *restrict D = b->a[6], *restrict F = b->a[9];
+			int16_t *restrict o = b->t;
+
+			for (i = 0; i < n; i += 8) {
+				/* a shadow is seen most where something dark is beside
+				 * something light, and a little everywhere */
+				v8 s = GET(s0 + i) + mul(GET(s1 + i) - GET(s0 + i), ALL(yf)), e;
+
+				s = mul(ALL(ONE) - mul(s, s), ALL(gain)) + ALL(983);
+				e = most(s - GET(D + i), ALL(0));
+				s = mul(s, ALL(3277)) + mul(e, ALL(29490));
+				s = least(mul(mul(s, ALL(shade)), GET(F + i)), ALL(7946)) * 4;
+				/* its light's 2.2nd root, near enough (0.7%) */
+				e = mul(mul(s, ALL(15624)) - ALL(6663), s) + ALL(16927);
+				PUT(o + i, mul(GET(T + i), ALL(ONE) - mul(e, s)));
+			}
+			if (sparkles) {
+				const int16_t *restrict on = c->stars + (size_t)(Y % STARS) * STARS;
+				const int16_t *restrict star = b->a[7];
+
+				for (i = 0; i < n; i += STARS) {
+					const int m = LESS(n - i, STARS);
+
+					for (j = 0; j < m; j += 8) {
+						const v8 w = GET(on + j);
+
+						PUT(o + i + j, mul(GET(o + i + j), (GET(star + i + j) & w) | (ALL(lit) & ~w)));
+					}
+				}
+			} else {
+				for (i = 0; i < n; i += 8) PUT(o + i, mul(GET(o + i), ALL(lit)));
+			}
+		}
+		for (j = 0; j < 3; j++) {
+			const int16_t *restrict p = b->a[j], *restrict q = b->a[j + 3], *restrict o = b->t;
+			int16_t *restrict v = j == 0 ? b->r : j == 1 ? b->g : b->b;
+
+			for (i = 0; i < n; i += 8) PUT(v + i, level(GET(p + i) + mul(GET(q + i), GET(o + i))));
+		}
+		put(b, rows + (size_t)(Y - y0) * pitch, n, f);
+	}
+}
+
+int reflect_rows(const reflect_ctx *c, reflect_band *b, int y0, int y1, uint32_t *rows, size_t pitch, const pt_format *fm)
+{
 	if (!c->ready) return -1;
 	if (y0 < 0) { rows += (size_t)(-y0) * pitch; y0 = 0; }
 	if (y1 > c->oh) y1 = c->oh;
-	for (Y = y0; Y < y1; Y++) {
-		const uint16_t *restrict ink = c->ink + (size_t)((c->ys[Y] + 1) * W), *restrict above = ink - W;
-		const uint16_t *restrict c0 = c->cast + (size_t)(c->yc[Y] * W), *restrict c1 = c0 + W;
-		const int yf = c->yf[Y], yg = c->yg[Y];
-		uint32_t *restrict o = rows + (size_t)(Y - y0) * pitch;
-		uint16_t L[WIDE + 2];
-
-		for (i = 0; i < W; i++) L[i] = (uint16_t)((c0[i] * (256 - yf) + c1[i] * yf + 128) >> 8);
-		for (x = 0; x < c->ow; x += RUN) {
-			const int n = c->ow - x < RUN ? c->ow - x : RUN;
-			int32_t D[RUN], A[RUN], B[RUN], S[RUN], G[RUN];
-
-			for (i = 0; i < n; i++) {
-				const int at = c->xs[x + i], sh = c->xc[x + i], xf = c->xf[x + i];
-
-				D[i] = ink[at + 1]; A[i] = ink[at]; B[i] = above[at + 1];
-				S[i] = (L[sh] * (256 - xf) + L[sh + 1] * xf + 128) >> 8;
-				G[i] = c->xg[x + i];
-			}
-			if (k < REFLECT_LIME) {
-				const struct mono *m = &MONO[k];
-				const int share = part(m->share), full = part(m->full), lit = part(m->lit), hide = part(m->hide);
-				const int seam = part(m->seam), cross = m->cross, shade = part(m->shadow * c->p[REFLECT_SHADOW]);
-				const int pr = (int)m->panel[0], pg = (int)m->panel[1], pb = (int)m->panel[2];
-				const int ir = (int)m->ink[0], ig = (int)m->ink[1], ib = (int)m->ink[2];
-
-				for (i = 0; i < n; i++) {
-					int32_t a = share * (D[i] + A[i]) >> 10, b = share * (D[i] + B[i]) >> 10;   /* the gaps' */
-					int32_t both = cross ? (a + b) >> 1 : 0, g = G[i], d = D[i], t, u, s, v, r, e, l;
-
-					/* across, in a dot's rows and in a gap's; then down */
-					t = d + ((a - d) * g >> 8); u = b + ((both - b) * g >> 8);
-					t = t + ((u - t) * yg >> 8);
-					d += (t - d) * grid >> 8;
-					d = d < 0 ? 0 : d > ONE ? ONE : d;
-					/* the ink over a dot hides most of the shadow behind it */
-					s = (S[i] * shade >> 10) * (ONE - (3 * d >> 2)) >> 10;
-					s = s < ONE ? s : ONE;
-					v = (lit - (hide * d >> 10)) * (ONE - s) >> 10;
-					g = 256 - ((256 - g) * (256 - yg) >> 8);
-					g = g * grid >> 8;
-					v = v * (ONE - (seam * g >> 8)) >> 10;
-					t = d * (ONE - (full * (d * d >> 10) >> 10)) >> 10;
-					r = (pr * v + ir * t + 512) >> 10; e = (pg * v + ig * t + 512) >> 10; l = (pb * v + ib * t + 512) >> 10;
-					r = r > 255 ? 255 : r; e = e > 255 ? 255 : e; l = l > 255 ? 255 : l;
-					o[x + i] = sh_pack((uint32_t)r, (uint32_t)e, (uint32_t)l, &f);
-				}
-			} else {
-				const struct tint *t = &TINT[k - REFLECT_LIME];
-				const size_t row = (size_t)c->ys[Y] * (size_t)c->w;
-				const uint16_t *restrict lr = c->lin[0] + row, *restrict lg = c->lin[1] + row, *restrict lb = c->lin[2] + row;
-				const uint16_t *restrict keep = c->keep + row, *restrict star = c->star + row;
-				const uint8_t *restrict stars = c->stars + (size_t)(Y % STARS) * STARS;
-				const int gx = (int)((t->gap[0] * c->p[REFLECT_GRID] < 1 ? t->gap[0] * c->p[REFLECT_GRID] : 1) * ONE);
-				const int gy = (int)((t->gap[1] * c->p[REFLECT_GRID] < 1 ? t->gap[1] * c->p[REFLECT_GRID] : 1) * ONE) * yg >> 8;
-				const int shade = part(0.72f * c->p[REFLECT_SHADOW]), k0 = c->black[0], k1 = c->black[1], k2 = c->black[2];
-				const int dull = c->dull, sparkles = t->sparkle > 0;
-
-				for (i = 0; i < n; i++) {
-					/* a shadow is seen most where something dark is beside
-					 * something light, and a little everywhere */
-					int32_t q = (c->gain * (ONE - (S[i] * S[i] >> 10)) >> 10) + 31, e = q - D[i], g = gx * G[i] >> 8, s, h = G[i] > yg ? G[i] : yg;
-
-					e = e > 0 ? e : 0;
-					s = (26 * q + 230 * e) >> 8;
-					s = (s * shade >> 10) * (ONE - (563 * (D[i] * (256 - h) >> 8) >> 10)) >> 10;
-					s = s < ONE ? s : ONE;
-					g = g > gy ? g : gy;
-					S[i] = s; A[i] = g;
-				}
-				for (i = 0; i < n; i++) {
-					const int at = c->xs[x + i];
-					int32_t m = sparkles && stars[(x + i) % STARS] ? star[at] : dull, r, g, b;
-
-					m = m * (ONE - A[i]) >> 10;
-					m = m * (ONE - (S[i] * keep[at] >> 10)) >> 10;
-					r = k0 + (lr[at] * m >> 10); g = k1 + (lg[at] * m >> 10); b = k2 + (lb[at] * m >> 10);
-					r = c->shown[r < 4095 ? r : 4095]; g = c->shown[g < 4095 ? g : 4095]; b = c->shown[b < 4095 ? b : 4095];
-					if (t->deep) {
-						const int y = lum(r, g, b), up = c->up[y], down = c->down[y];
-
-						r = (r * up - down * 4) >> 10; g = (g * up - down * 4) >> 10; b = (b * up - down * 4) >> 10;
-						r = r > 0 ? r : 0; g = g > 0 ? g : 0; b = b > 0 ? b : 0;
-					}
-					o[x + i] = sh_pack((uint32_t)r, (uint32_t)g, (uint32_t)b, &f);
-				}
-			}
-		}
-	}
+	if ((int)(c->p[REFLECT_SCREEN] + 0.5f) < REFLECT_LIME) mono_rows(c, b, y0, y1, rows, pitch, *fm);
+	else tint_rows(c, b, y0, y1, rows, pitch, *fm);
 	return 0;
 }

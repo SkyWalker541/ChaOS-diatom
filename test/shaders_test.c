@@ -263,6 +263,29 @@ next:
 			}
 			cs_destroy(c);
 		}
+		/* and its shadow lands the way Shadow Direction says: one black
+		 * pixel on white, and the darkest of the four beside its corners */
+		for (i = 0; i < REFLECT_SCREENS; i++) for (j = 0; j < 4; j++) {
+			float v[REFLECT_NPARAMS];
+			cs_ctx *c = make(CS_REFLECT);
+			long sum[4] = { 0 };
+
+			for (n = 0; n < REFLECT_NPARAMS; n++) v[n] = reflect_params[n].def;
+			CK(v[REFLECT_DIRECTION] == 3, "the shadow doesn't start down and to the left");
+			v[REFLECT_SCREEN] = (float)i; v[REFLECT_DIRECTION] = (float)j; v[REFLECT_SPARKLE] = 0;
+			cs_set_params(c, v);
+			for (y = 0; y < 64; y++) for (x = 0; x < 64; x++) in[y * 64 + x] = (x / 3 == 10 && y / 3 == 10) ? 0 : 0xFFFFFF;
+			CK(!cs_begin_frame_size(c, in, 64, 64, 64, 320, 320, 0), "Reflective LCD wouldn't begin");
+			cs_render_rows(c, used[0], 0, 320, a, 320, &FMT[0]);
+			/* up right, up left, down right, down left, as the launcher names them */
+			for (n = 0; n < 4; n++) {
+				const int x0 = (n & 1 ? 29 : 33) * 5, y0 = (n & 2 ? 33 : 29) * 5;
+
+				for (y = y0; y < y0 + 5; y++) for (x = x0; x < x0 + 5; x++) sum[n] += a[y * 320 + x] >> 8 & 255;
+			}
+			for (n = 0; n < 4; n++) CK(n == j || sum[n] > sum[j], "screen %d: a shadow set to fall way %d fell way %d", i, j, n);
+			cs_destroy(c);
+		}
 	}
 
 	/* each console's styles */
