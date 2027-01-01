@@ -6,10 +6,13 @@
  * It is ChaOS's own code, made to look as the six screens do that
  * Electrical_Ride7461 made for the TrimUI Brick, whose overlays ChaOS comes
  * with (the maintainer, 2026-12-31: the same look, as they meant it). Those
- * are GLSL after work by Prashant Vaibhav and Harlequin, which ChaOS has no
- * leave to ship, so nothing of their files is here: the colors, the gaps and
- * the shadows are set so that the picture comes out as theirs does, drawn
- * side by side (test/shaders_test.c holds it to that).
+ * are GLSL after work by Prashant Vaibhav (slot) and Harlequin, GPL, which
+ * can't go in Diatom, so no code of theirs is here. They were read to learn
+ * how the screens behave, though, and the numbers in reflect.c (panels, inks,
+ * the color response) are theirs to two or three places, so that the picture
+ * comes out as theirs does (test/shaders_test.c holds it to that): before it
+ * goes in a release, the maintainer says whether that is enough, or their
+ * authors' word is asked for.
  *
  * Four screens of one color - Galaxy, Pocket, Light and Frost - and two that
  * keep the game's, Lime (a Game Boy Color's) and Rainbow (an Advance's). */

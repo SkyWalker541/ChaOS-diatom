@@ -173,7 +173,8 @@ ported from GLSL to C to run on the CPU.
 **Reflective LCD** is ChaOS's own code, listed here for whose look it has: the
 six screens **Electrical_Ride7461** designed for the TrimUI Brick
 (https://www.reddit.com/user/Electrical_Ride7461), whose shaders are after work
-by **Prashant Vaibhav** and **Harlequin**. None of their files is here.
+by **Prashant Vaibhav** (slot) and **Harlequin** (GPL-3.0). None of their code
+is here; the colors and the screens' response are after theirs.
 
 ## `shaders/dot/` and `shaders/sharp/` (added in the ChaOS fork)
 
