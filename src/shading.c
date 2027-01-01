@@ -417,7 +417,11 @@ void diatom_shading_set_file(const char *path)
 		if (con != CON_NONE && enabled) {
 			int was = (int)(g_cur[PT_GAME_SYSTEM] + 0.5f);
 			int now = (int)(p[PT_GAME_SYSTEM] + 0.5f);
-			if (!g_on || con != g_cur_con || kind != g_cur_kind || was != now)
+			/* Reflective LCD always: before SETSHADER the launcher sends the
+			 * blending of a console with no shader for it, so one press on
+			 * any of its rows took its ghosting away (the separate review,
+			 * 2026-12-31). One that hasn't changed is nothing to the core. */
+			if (!g_on || con != g_cur_con || kind != g_cur_kind || was != now || kind == CS_REFLECT)
 				core_options(con, kind, p);
 			g_options_set = 1;
 		}

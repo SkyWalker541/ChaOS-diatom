@@ -36,7 +36,11 @@ void diatom_port_shader(diatom_shader kind, const float *params, int nparams)
 	(void)params;
 	got_kind = (int)kind; got_n = nparams;
 }
-void diatom_options_set(const char *k, const char *v) { (void)k; (void)v; }
+static char got_blend[32];
+void diatom_options_set(const char *k, const char *v)
+{
+	if (!strcmp(k, "mgba_interframe_blending")) snprintf(got_blend, sizeof got_blend, "%s", v);
+}
 
 static void frame(uint32_t *p, int w, int h, unsigned seed)
 {
@@ -292,8 +296,18 @@ next:
 				dup2(fileno(null), 1);
 				diatom_shading_set_file(path);
 				diatom_shading_start("x_libretro.so", "game.bin", 256);
+				/* a row pressed in a game: the launcher sends the console's own
+				 * blending, then the file; Reflective LCD's ghosting stays */
+				if (want == CS_REFLECT && t < 9) {
+					snprintf(got_blend, sizeof got_blend, "OFF");
+					diatom_shading_set_file(path);
+				}
 				fflush(stdout);
 				dup2(keep, 1);
+				if (want == CS_REFLECT && t < 9 && strcmp(got_blend, "lcd_ghosting")) {
+					printf("FAIL: %s: a setting changed in a game leaves the blending %s\n", con, got_blend);
+					fails++;
+				}
 				if (got_kind != want || got_n != cs_nparams(want)) {
 					printf("FAIL: %s with style %s draws %d, not %d\n", con, ST[s].style, got_kind, want);
 					fails++;

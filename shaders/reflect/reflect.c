@@ -66,6 +66,11 @@ static const struct tint TINT[2] = {
 	  { 1.566f, 1.406f, 1.334f }, .055f, RAMP_RAINBOW, 1 },
 };
 
+/* A color of the game's as the screen has it, kept from frame to frame: the
+ * roots and powers in one are too slow to work out at every pixel */
+#define SEEN 2048
+struct seen { uint32_t px; uint16_t v[6]; float gate; };
+
 struct reflect_ctx {
 	float p[REFLECT_NPARAMS];
 	int w, h, ow, oh, ready;
@@ -79,6 +84,7 @@ struct reflect_ctx {
 	uint16_t *xg, *yg;     /* how much of it is the gap before one, of 256 */
 	int *xc, *yc;          /* the nearer of the two game pixels its shadow comes from */
 	uint16_t *xf, *yf;     /* and how much of the other, of 256 */
+	struct seen *seen;     /* by color; px past 24 bits for none yet */
 	double ax, ay;         /* how much of a game pixel the gaps are */
 	uint8_t stars[STARS * STARS];
 	int black[3], dull, gain;
@@ -116,6 +122,7 @@ static void drop(reflect_ctx *c)
 {
 	int i;
 
+	free(c->seen); c->seen = NULL;
 	free(c->ink); free(c->cast); free(c->keep); free(c->star);
 	for (i = 0; i < 3; i++) { free(c->lin[i]); c->lin[i] = NULL; }
 	free(c->xs); free(c->ys); free(c->xg); free(c->yg);
@@ -248,9 +255,6 @@ static void begin_tint(reflect_ctx *c, const struct tint *t, const uint32_t *src
 	const float ax = (float)c->ax, ay = (float)c->ay;
 	float gx = t->gap[0] * grid, gy = t->gap[1] * grid, most, loss, dull, lift[3], whole;
 	float ramp[256], floor;
-	uint32_t was = 0xFFFFFFFFu;
-	uint16_t v[6] = { 0 };
-	float gate = 0;
 	int x, y, i;
 
 	gx = gx < 1 ? gx : 1; gy = gy < 1 ? gy : 1;
@@ -284,7 +288,9 @@ static void begin_tint(reflect_ctx *c, const struct tint *t, const uint32_t *src
 			const size_t at = (size_t)y * (size_t)w + (size_t)x;
 			float d;
 
-			if (px != was) {
+			struct seen *e = &c->seen[(px >> 3 ^ px >> 8 ^ px >> 13 ^ px >> 19) % SEEN];
+
+			if (e->px != px) {
 				const float in3[3] = { ramp[px >> 16], ramp[px >> 8 & 255], ramp[px & 255] };
 				float l[3], tone = 0, peak = 0, least = 1, n, mid;
 
@@ -300,20 +306,20 @@ static void begin_tint(reflect_ctx *c, const struct tint *t, const uint32_t *src
 				tone /= whole; tone = tone < 1 ? tone : 1;
 				n = 0.857f * (1 - tone) + 0.03f;
 				mid = powf(1 + t->mid * 4 * tone * (1 - tone), 2.2f);
-				for (i = 0; i < 3; i++) v[i] = (uint16_t)(l[i] * lift[i] * mid * 4095 + 0.5f);
-				v[3] = (uint16_t)(n * ONE + 0.5f);
-				v[5] = (uint16_t)(sqrtf((tone * whole + floor) / (whole + floor)) * ONE + 0.5f);
+				for (i = 0; i < 3; i++) e->v[i] = (uint16_t)(l[i] * lift[i] * mid * 4095 + 0.5f);
+				e->v[3] = (uint16_t)(n * ONE + 0.5f);
+				e->v[5] = (uint16_t)(sqrtf((tone * whole + floor) / (whole + floor)) * ONE + 0.5f);
 				d = (1 + 9 * spark) / (1 - loss);
 				d += (1.40f * (1 + 9 * spark) / (1 + 9 * t->sparkle) - d) * ease(0.54f, 0.70f, peak);
-				v[4] = (uint16_t)((t->sparkle > 0 ? d : 1 / (1 - loss)) * ONE + 0.5f);
-				gate = ease(0.45f, 0.80f, least);
-				was = px;
+				e->v[4] = (uint16_t)((t->sparkle > 0 ? d : 1 / (1 - loss)) * ONE + 0.5f);
+				e->gate = ease(0.45f, 0.80f, least);
+				e->px = px;
 			}
-			for (i = 0; i < 3; i++) c->lin[i][at] = v[i];
-			ink[x] = v[3]; cast[x] = v[5];
-			c->star[at] = v[4];
+			for (i = 0; i < 3; i++) c->lin[i][at] = e->v[i];
+			ink[x] = e->v[3]; cast[x] = e->v[5];
+			c->star[at] = e->v[4];
 			d = detail(src, w, h, pitch, x, y);
-			c->keep[at] = (uint16_t)((1 - d * (0.35f + 0.65f * gate)) * ONE + 0.5f);
+			c->keep[at] = (uint16_t)((1 - d * (0.35f + 0.65f * e->gate)) * ONE + 0.5f);
 		}
 	}
 	ring(c->ink, w, h, 0);
@@ -358,7 +364,9 @@ int reflect_begin(reflect_ctx *c, const uint32_t *src, int w, int h, size_t pitc
 		c->ink = malloc(sizeof *c->ink * N); c->cast = malloc(sizeof *c->cast * N);
 		c->keep = malloc(sizeof *c->keep * n); c->star = malloc(sizeof *c->star * n);
 		for (i = 0; i < 3; i++) c->lin[i] = malloc(sizeof *c->lin[i] * n);
-		if (!c->ink || !c->cast || !c->keep || !c->star || !c->lin[0] || !c->lin[1] || !c->lin[2] ||
+		c->seen = malloc(sizeof *c->seen * SEEN);
+		for (i = 0; c->seen && i < SEEN; i++) c->seen[i].px = 0xFFFFFFFFu;
+		if (!c->seen || !c->ink || !c->cast || !c->keep || !c->star || !c->lin[0] || !c->lin[1] || !c->lin[2] ||
 		    axis(&c->xs, &c->xg, &c->xc, &c->xf, &c->ax, ow, w, off) ||
 		    axis(&c->ys, &c->yg, &c->yc, &c->yf, &c->ay, oh, h, -off)) { drop(c); return -1; }
 		c->w = w; c->h = h; c->ow = ow; c->oh = oh;
