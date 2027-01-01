@@ -170,11 +170,13 @@ ported from GLSL to C to run on the CPU.
 
 ## `shaders/reflect/` (added in the ChaOS fork)
 
-**Reflective LCD** is ChaOS's own code, listed here for whose look it has: the
-six screens **Electrical_Ride7461** designed for the TrimUI Brick
-(https://www.reddit.com/user/Electrical_Ride7461), whose shaders are after work
-by **Prashant Vaibhav** (slot) and **Harlequin** (GPL-3.0). None of their code
-is here; the colors and the screens' response are after theirs.
+**Reflective LCD** is ChaOS's own code, **heavily inspired by the originals**:
+the six screens **Electrical_Ride7461** designed for the TrimUI Brick
+(https://www.reddit.com/user/Electrical_Ride7461), whose shaders are after
+"Authentic" in **slot** by **Prashant Vaibhav** (https://github.com/pvaibhav/slot,
+GPL-3.0), itself after the Game Boy shader by **Harlequin**
+(https://github.com/HarlequinVG/shaders, GPL-3.0-or-later). It was written to
+look as theirs do; the colors and the screens' response are after theirs.
 
 ## `shaders/dot/` and `shaders/sharp/` (added in the ChaOS fork)
 
