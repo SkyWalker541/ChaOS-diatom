@@ -174,7 +174,10 @@ void crts_set_params(crts_ctx *c, const float *v)
 	float mask_t, mid_out, pmid = 0.18f, tone_y, tone_z;
 	int i;
 
-	for (i = 0; i < CRTS_NPARAMS; i++) c->p[i] = v[i];
+	/* a file written by hand can say anything (a NaN is the least, too): a
+	 * curvature below 0 had the emulator divide by it (2026-12-31) */
+	for (i = 0; i < CRTS_NPARAMS; i++)
+		c->p[i] = v[i] >= crts_params[i].min ? v[i] <= crts_params[i].max ? v[i] : crts_params[i].max : crts_params[i].min;
 	for (i = 0; i < 256; i++) c->lin[i] = q15(from_srgb1((float)i / 255.0f, c->p[CRTS_CRT_GAMMA]));
 	c->mtype = (int)floorf(c->p[CRTS_MASK] + 0.5f);
 	c->thin  = 0.5f + 0.5f * c->p[CRTS_SCANLINE_THINNESS];

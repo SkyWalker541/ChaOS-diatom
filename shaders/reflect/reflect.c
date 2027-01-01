@@ -459,7 +459,7 @@ static void put(const reflect_band *b, uint32_t *o, int n, const pt_format f)
 }
 
 /* 32nds to a value of the screen's */
-static inline v8 level(v8 v) { return least(most((v + ALL(16)) >> 5, ALL(0)), ALL(255)); }
+static inline v8 level(v8 v) { return least(most(plus(v, ALL(16)) >> 5, ALL(0)), ALL(255)); }
 
 static void mono_rows(const reflect_ctx *c, reflect_band *b, int y0, int y1, uint32_t *rows, size_t pitch, const pt_format f)
 {
@@ -513,9 +513,9 @@ static void mono_rows(const reflect_ctx *c, reflect_band *b, int y0, int y1, uin
 
 				s = least(mul(mul(s, ALL(shade)), GET(H + i)), ALL(8191)) * 4;
 				v = mul(GET(V + i), ALL(ONE) - s);
-				PUT(r + i, level(GET(R + i) + mul(v, ALL(pan[0]))));
-				PUT(g + i, level(GET(E + i) + mul(v, ALL(pan[1]))));
-				PUT(u + i, level(GET(U + i) + mul(v, ALL(pan[2]))));
+				PUT(r + i, level(plus(GET(R + i), mul(v, ALL(pan[0])))));
+				PUT(g + i, level(plus(GET(E + i), mul(v, ALL(pan[1])))));
+				PUT(u + i, level(plus(GET(U + i), mul(v, ALL(pan[2])))));
 			}
 		}
 		put(b, rows + (size_t)(Y - y0) * pitch, n, f);
@@ -614,7 +614,7 @@ static void tint_rows(const reflect_ctx *c, reflect_band *b, int y0, int y1, uin
 			const int16_t *restrict p = b->a[j], *restrict q = b->a[j + 3], *restrict o = b->t;
 			int16_t *restrict v = j == 0 ? b->r : j == 1 ? b->g : b->b;
 
-			for (i = 0; i < n; i += 8) PUT(v + i, level(GET(p + i) + mul(GET(q + i), GET(o + i))));
+			for (i = 0; i < n; i += 8) PUT(v + i, level(plus(GET(p + i), mul(GET(q + i), GET(o + i)))));
 		}
 		put(b, rows + (size_t)(Y - y0) * pitch, n, f);
 	}

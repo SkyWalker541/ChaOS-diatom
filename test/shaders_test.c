@@ -288,6 +288,32 @@ next:
 		}
 	}
 
+	/* settings no launcher writes, by hand or cut short: every kind still
+	 * draws, in bands, and the same as with the nearest it allows */
+	{
+		static const float WILD[] = { -1e9f, -3, -0.05f, -0.04f, 0, 0.5f, 1e9f };
+		static uint32_t in[67 * 41], a[203 * 131], b2[203 * 131];
+		const float nan = 0.0f / (float)strtod("0", NULL);
+		int k, p, w;
+
+		for (i = 0; i < 67 * 41; i++) in[i] = (uint32_t)i * 2654435761u >> 8;
+		for (k = CS_NONE + 1; k < CS_KINDS; k++) for (p = 0; p < cs_nparams(k); p++) for (w = 0; w <= (int)(sizeof WILD / sizeof *WILD); w++) {
+			cs_ctx *c = make(k);
+			float v[64];
+
+			for (i = 0; i < cs_nparams(k); i++) v[i] = cs_param_def(k, i);
+			v[p] = w < (int)(sizeof WILD / sizeof *WILD) ? WILD[w] : nan;
+			if (k == CS_PT) { cs_destroy(c); break; }   /* (its ranges are the launcher's alone, and nothing in it divides by one) */
+			cs_set_params(c, v);
+			CK(!cs_begin_frame_size(c, in, 67, 41, 67, 203, 131, 0), "%s with its setting %d at %g wouldn't begin", cs_name(k), p, v[p]);
+			CK(!cs_render_rows(c, used[0], 0, 131, a, 203, &FMT[0]), "%s with its setting %d at %g wouldn't draw", cs_name(k), p, v[p]);
+			CK(!cs_render_rows(c, used[0], 0, 50, b2, 203, &FMT[0]) && !cs_render_rows(c, used[1], 50, 131, b2 + 50 * 203, 203, &FMT[0]) &&
+			   !memcmp(a, b2, sizeof a), "%s with its setting %d at %g isn't the same in bands", cs_name(k), p, v[p]);
+			for (i = 0; i < 203 * 131; i++) CK(!(a[i] >> 24), "%s with its setting %d at %g spilled out of its channels", cs_name(k), p, v[p]);
+			cs_destroy(c);
+		}
+	}
+
 	/* each console's styles */
 	{
 		static const char *const TVS[] = { "nes", "sms", "md", "pce", "sfc", "ps" };

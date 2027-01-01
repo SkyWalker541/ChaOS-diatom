@@ -64,7 +64,12 @@ void lcd3x_destroy(lcd3x_ctx *c)
 
 void lcd3x_set_params(lcd3x_ctx *c, const float *v)
 {
-	memcpy(c->p, v, sizeof c->p);
+	int i;
+
+	/* a file written by hand can say anything: below its least a factor is
+	 * less than none */
+	for (i = 0; i < LCD3X_NPARAMS; i++)
+		c->p[i] = v[i] >= lcd3x_params[i].min ? v[i] <= lcd3x_params[i].max ? v[i] : lcd3x_params[i].max : lcd3x_params[i].min;
 	c->w = c->h = c->ow = c->oh = 0;      /* the tables again at the next frame */
 	c->ready = 0;
 }

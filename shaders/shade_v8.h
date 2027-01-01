@@ -1,7 +1,9 @@
 /* Eight 16-bit whole numbers at a time, for the shaders (ChaOS, 2026).
  * A share, 0 to 1, is 0 to 32767. Every function gives the same number on the
  * Brick, where most are one instruction, as on a computer, where the checks
- * are run. Nothing may be -32768. */
+ * are run. Nothing may be -32768. (The shaders' tables are worked out in
+ * floating point: theirs are the same everywhere only with -ffp-contract=off,
+ * as the Makefile has it.) */
 #ifndef SHADE_V8_H
 #define SHADE_V8_H
 
