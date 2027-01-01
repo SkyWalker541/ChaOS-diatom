@@ -218,7 +218,7 @@ check-analog-press:
 # ChaOS: the Brick Pro's sticks, uncalibrated and calibrated (port/port_sticks.h)
 check-sticks:
 	@mkdir -p build
-	$(CC) -std=gnu11 -Wall -Wextra -O1 -o build/sticks_test test/sticks_test.c
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -o build/sticks_test test/sticks_test.c -lm
 	@./build/sticks_test
 
 # Rewind (ChaOS): a fake core run forward and stepped back, offline

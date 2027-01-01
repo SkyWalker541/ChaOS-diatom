@@ -2224,14 +2224,15 @@ static const struct { int code; int btn; } keymap[] = {
  * A raw axis can be another's (index) and go either way (the ends in either
  * order). Read at each game's start. Without it, sticks_default
  * (port_sticks.h): each axis its own, at rest where it was when the game
- * began, falling toward right and down as a Brick Pro's do. A dead zone of an
- * eighth is taken out. */
+ * began, falling toward right and down as a Brick Pro's do. How each
+ * stick feels is in the same file (port_sticks.h, stick_feel). */
 #define STICKS_CFG   "/mnt/SDCARD/.userdata/brick/sticks.cfg"
 
 static const int stick_abs[4] = { ABS_X, ABS_Y, ABS_RX, ABS_RY };
 static bool g_sticks;               /* the pad has them */
 static int  g_raw[4];               /* by raw axis, as ABS_X ... ABS_RY */
 static stick_cal g_cal[4];          /* by direction: lx, ly, rx, ry */
+static stick_feel g_feel[2];        /* the left's, the right's */
 
 static void sticks_load(void)
 {
@@ -2247,11 +2248,13 @@ static void sticks_load(void)
 			g_raw[i] = ai.value;
 		sticks_default(&g_cal[i], i, g_raw[i]);
 	}
+	g_feel[0] = g_feel[1] = (stick_feel)STICK_FEEL_USUAL;
 	if (!(f = fopen(STICKS_CFG, "r"))) return;
 	while (fgets(line, sizeof line, f)) {
 		char n[8];
 		int idx, neg, mid, pos;
 
+		if (stick_feel_line(line, g_feel)) continue;
 		if (sscanf(line, "%7s %d %d %d %d", n, &idx, &neg, &mid, &pos) != 5) continue;
 		if (idx < 0 || idx > 3 || neg == mid || pos == mid) continue;
 		for (i = 0; i < 4; i++)
@@ -2264,9 +2267,10 @@ static void sticks_load(void)
 
 bool diatom_port_input_axes(int16_t out[4])
 {
-	int d;
-
-	for (d = 0; d < 4; d++) out[d] = g_sticks ? stick_value(&g_cal[d], g_raw) : 0;
+	memset(out, 0, 4 * sizeof *out);
+	if (!g_sticks) return false;
+	stick_pair(&g_cal[0], g_raw, &g_feel[0], &out[0]);
+	stick_pair(&g_cal[2], g_raw, &g_feel[1], &out[2]);
 	return g_sticks;
 }
 

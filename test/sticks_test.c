@@ -10,8 +10,21 @@
 #include "../port/port_sticks.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
 static int fails;
+/* one direction, the stick's other at rest */
+static int16_t stick_value(const stick_cal *c, const int raw[4])
+{
+	stick_cal pair[2] = { *c, { c->idx ^ 1, 1, 0, -1 } };
+	int r[4] = { raw[0], raw[1], raw[2], raw[3] };
+	int16_t out[2];
+
+	r[c->idx ^ 1] = 0;
+	stick_pair(pair, r, &(stick_feel)STICK_FEEL_USUAL, out);
+	return out[0];
+}
+
 #define CHECK(c, m) do { if (!(c)) { fprintf(stderr, "sticks_test: %s\n", m); fails++; } } while (0)
 
 int main(void)
@@ -59,6 +72,43 @@ int main(void)
 		CHECK(stick_value(&c, r) == 0, "an end at rest gave a direction");
 	}
 	if (fails) return 1;
+	{	/* how it feels: the lines, the numbers out of range, and the shape */
+		stick_feel f[2] = { STICK_FEEL_USUAL, STICK_FEEL_USUAL };
+		double a[2], b[2], c[2];
+		int i, last = -1;
+
+		CHECK(stick_feel_line("dl 30\n", f) && f[0].dead == 30 && f[1].dead == 12, "dl isn't the left's alone");
+		CHECK(stick_feel_line("fr 80", f) && f[1].full == 80 && f[0].full == 100, "fr isn't the right's alone");
+		CHECK(stick_feel_line("cr -4\n", f) && f[1].curve == -4 && !f[0].curve, "cr isn't the right's alone");
+		CHECK(!stick_feel_line("lx 0 2834 2005 1272\n", f) && !stick_feel_line("# dl 20\n", f) && !stick_feel_line("", f) &&
+		      f[0].dead == 30, "another line was taken for how it feels");
+		CHECK(stick_feel_line("dl 90", f) && f[0].dead == 12 && stick_feel_line("fl 5", f) && f[0].full == 100 &&
+		      stick_feel_line("cl 99", f) && !f[0].curve, "a number out of range was kept");
+		for (i = 0; i < 360; i += 5) {
+			double w = i * 3.14159265 / 180;
+
+			stick_shape(&f[0], 0.119 * cos(w), 0.119 * sin(w), a);
+			stick_shape(&f[0], 0.13 * cos(w), 0.13 * sin(w), b);
+			CHECK(!a[0] && !a[1], "inside the round dead zone moved");
+			CHECK(hypot(b[0], b[1]) > 0 && hypot(b[0], b[1]) < 0.02, "past its edge doesn't start from nothing");
+		}
+		stick_shape(&f[0], 0.9, 0.09, a);
+		CHECK(a[1] > 0.06, "a nearly straight push lost its small half");
+		f[1] = (stick_feel){ 0, 80, 0 };
+		stick_shape(&f[1], 0.81, 0, a); CHECK(a[0] == 0.81 / 0.81, "a full push point isn't all the way");
+		stick_shape(&f[1], 0.01, 0, a); CHECK(a[0] > 0, "with no dead zone, a little is nothing");
+		for (i = 0; i <= 100; i++) {
+			f[1] = (stick_feel){ 12, 95, 0 };  stick_shape(&f[1], i / 100.0, 0, a);
+			f[1].curve = 5;                    stick_shape(&f[1], i / 100.0, 0, b);
+			f[1].curve = -5;                   stick_shape(&f[1], i / 100.0, 0, c);
+			CHECK(b[0] <= a[0] && a[0] <= c[0], "Precise isn't under, or Quick isn't over");
+			CHECK((int)(c[0] * 1000) >= last, "further isn't more");
+			last = (int)(c[0] * 1000);
+		}
+		CHECK(a[0] == 1 && b[0] == 1 && c[0] == 1, "the end isn't the end with a curve");
+		stick_shape(&f[1], 1, 1, a); CHECK(a[0] == 1 && a[1] == 1, "a corner isn't both ends");
+		stick_shape(&f[1], -0.5, 0.25, a); CHECK(a[0] < 0 && fabs(a[1] / a[0] + 0.5) < 1e-9, "a curve turned the push");
+	}
 	printf("ok: the Brick Pro's sticks run the right way in games, calibrated or not\n");
 	return 0;
 }
