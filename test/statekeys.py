@@ -130,6 +130,21 @@ try:
     ck([l for l in out if l.startswith("HOTKEY")] == ["HOTKEY\tkey=player"], "MENU+F1 says player, once")
     ck(not any(l.startswith(("REWINDING", "PAUSED")) for l in got[n4:]), "and neither rewinds, held on after MENU, nor opens the menu")
 
+    # The Brick Pro's Home, as SETHOME has it: nothing to begin with, and never
+    # the game's
+    n5, g5 = len(got), len(game_saw())
+    out = hold("HOME") + hold()
+    send("SETHOME\tvalue=player")
+    out2 = hold("HOME", t=1.0) + hold()
+    send("SETHOME\tvalue=ff")
+    out3 = hold("HOME") + hold() + hold("HOME") + hold() + hold("HOME") + hold() + hold("HOME") + hold()
+    send("SETHOME\tvalue=none")
+    out4 = hold("HOME") + hold()
+    ck(not [l for l in out + out4 if l.startswith(("HOTKEY", "SPEED", "PAUSED", "EXIT"))], "Home does nothing until it is given something, and after it is taken away")
+    ck([l for l in out2 if l.startswith("HOTKEY")] == ["HOTKEY\tkey=player"], "Home as the mini player says so, once")
+    ck(len([l for l in out3 if l.startswith("SPEED")]) == 4, "Home as fast forward steps it, and back to normal")
+    ck(not any(l.startswith("PAUSED") for l in got[n5:]), "and never opens the menu")
+
     # Held through MENU's release: still hidden until let go, then the game's
     n1 = len(game_saw())
     hold("MENU"); hold("MENU", "L1"); hold("L1")

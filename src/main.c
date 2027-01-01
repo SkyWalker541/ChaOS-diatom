@@ -839,6 +839,9 @@ static void idle_note_input(bool any)
 	}
 }
 
+/* ChaOS: the Brick Pro's Home in a game (SETHOME); nothing until said */
+static enum { HOME_NOTHING, HOME_QUIT, HOME_SPEED, HOME_PLAYER } g_home;
+
 /* Fast forward. The step the player chose with F2 (ChaOS; MENU+R1 before), 1 to 4, reset at
  * every RUN and kept across the menu. A state on the state plane that only
  * Diatom writes: `SPEED x=N`, as the reply to `SPEED` and unsolicited on every
@@ -1558,6 +1561,10 @@ static bool state_plane_msg(const diatom_msg *m)
 	case DIATOM_MSG_DISC:    disc_emit();  return true;
 	case DIATOM_MSG_SETSTICKDPAD:
 		diatom_env_stick_dpad(m->on ? 1 : 0);
+		return true;
+	case DIATOM_MSG_SETHOME:
+		g_home = !strcmp(m->value, "home") ? HOME_QUIT : !strcmp(m->value, "ff") ? HOME_SPEED :
+		         !strcmp(m->value, "player") ? HOME_PLAYER : HOME_NOTHING;
 		return true;
 	case DIATOM_MSG_PRESSANALOG: {
 		/* ChaOS: done as the game runs on (analog_press.h) */
@@ -2382,6 +2389,18 @@ static int run_session_inner(const diatom_session *sn)
 				fflush(stdout);
 				stop = true;
 			}
+			/* ChaOS: the Brick Pro's Home, as the player has it (SETHOME):
+			 * that same way out, the speed as F2 steps it, or the
+			 * launcher's player over the game, as MENU+F1 */
+			if (pressed & DIATOM_BIT(DIATOM_BTN_HOME)) {
+				if (g_home == HOME_QUIT) {
+					printf("diatom: Home, saving and quitting\n");
+					fflush(stdout);
+					stop = true;
+				} else if (g_home == HOME_PLAYER && diatom_proto_connected()) {
+					diatom_proto_send("HOTKEY\tkey=player");
+				}
+			}
 			/* ChaOS: MENU+X, a screenshot: what the panel is showing right
 			 * now - the game with its shader and overlay, as the player
 			 * sees it - to a file the launcher files under the game and
@@ -2417,7 +2436,8 @@ static int run_session_inner(const diatom_session *sn)
 						                      : "HOTKEY\tkey=%s\tstates=0", ch[k].key);
 			}
 			/* ChaOS: F2 steps the speed, 1x to 4x and back */
-			if (pressed & DIATOM_BIT(DIATOM_BTN_F2)) {
+			if ((pressed & DIATOM_BIT(DIATOM_BTN_F2)) ||
+			    (g_home == HOME_SPEED && (pressed & DIATOM_BIT(DIATOM_BTN_HOME)))) {
 				step_report(g_speed, step_frames, step_periods,
 				            diatom_port_now_us() - step_t0,
 				            diatom_audio_dropped() - step_drop0);

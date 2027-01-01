@@ -598,7 +598,7 @@ static void cb_input_poll(void)
 static const char *const button_names[DIATOM_BTN_COUNT] = {
 	"up", "down", "left", "right", "a", "b", "x", "y",
 	"l1", "r1", "l2", "r2", "select", "start", "l3", "r3", "menu",
-	"f1", "f2"
+	"f1", "f2", "home"
 };
 
 /* Canonical Diatom buttons -> retropad. Near-identity by design; its purpose is
@@ -627,6 +627,7 @@ static int button_map[DIATOM_BTN_COUNT] = {
 	[DIATOM_BTN_MENU]   = -1,          /* Diatom's own; never reaches a core */
 	[DIATOM_BTN_F1]     = -1,          /* ChaOS: rewind, Diatom's own */
 	[DIATOM_BTN_F2]     = -1,          /* ChaOS: fast forward, Diatom's own */
+	[DIATOM_BTN_HOME]   = -1,          /* ChaOS: the Brick Pro's, Diatom's own */
 };
 
 static int identity_map[DIATOM_BTN_COUNT];

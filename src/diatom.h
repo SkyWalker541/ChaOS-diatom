@@ -244,6 +244,7 @@ typedef enum {
 	 * runs on; ANALOG on=1|0 says what it became, ERROR code=no_analog when
 	 * the game has no DualShock, code=analog_busy while one is under way */
 	DIATOM_MSG_PRESSANALOG,
+	DIATOM_MSG_SETHOME,    /* ChaOS: what the Brick Pro's Home does in a game, `value`: home, ff, player; anything else, nothing */
 	/* ChaOS: back to the moment before the last LOAD of this game, kept in
 	 * memory; again, forward to where it was undone. UNDONE answers, or
 	 * ERROR code=undo_failed. (The state chords go the other way: MENU+R1,

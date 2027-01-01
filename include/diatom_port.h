@@ -85,6 +85,8 @@ enum {
 	 * forwarded to a core: in a game F1 (held) is rewind and F2 fast forward.
 	 * Brightness is MENU plus the volume keys, which the port resolves. */
 	DIATOM_BTN_F1, DIATOM_BTN_F2,
+	/* ChaOS: the Brick Pro's Home, what SETHOME last said it is */
+	DIATOM_BTN_HOME,
 	DIATOM_BTN_COUNT
 };
 #define DIATOM_BIT(b) (1u << (b))

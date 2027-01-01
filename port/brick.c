@@ -2209,6 +2209,8 @@ static const struct { int code; int btn; } keymap[] = {
 	/* ChaOS: the two front keys, rewind and fast forward in a game. They were
 	 * brightness, which is MENU plus the volume keys now (level_buttons). */
 	{ BTN_THUMBL,     DIATOM_BTN_F1 },    { BTN_THUMBR,     DIATOM_BTN_F2 },
+	/* ChaOS: the Brick Pro's, under its volume keys */
+	{ KEY_HOMEPAGE,   DIATOM_BTN_HOME },
 };
 
 /* ---- ChaOS: the Brick Pro's sticks -------------------------------------------
