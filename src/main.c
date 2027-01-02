@@ -2340,10 +2340,13 @@ static int run_session_inner(const diatom_session *sn)
 		 * leak into the game - and stay hidden after MENU is let go, until
 		 * they are too. (ChaOS: rewind and fast forward are F1 and F2; L1,
 		 * R1, Left and Right are the state chords', the same way. Up and
-		 * Down stay the game's.) */
+		 * Down stay the game's. START is no chord, and is hidden too: beside
+		 * SELECT, a thumb on it for MENU+SELECT paused the game itself, which
+		 * looked frozen and, with the menu's Continue, stayed so: the
+		 * maintainer, 2027-01-01.) */
 		if (buttons & DIATOM_BIT(DIATOM_BTN_MENU))
 			chord_hold = DIATOM_BIT(DIATOM_BTN_X) | DIATOM_BIT(DIATOM_BTN_SELECT) |
-			             STATE_CHORDS;
+			             DIATOM_BIT(DIATOM_BTN_START) | STATE_CHORDS;
 		else                                       chord_hold &= buttons;
 
 		/* The single writer. Every reason to hide a button from the core is

@@ -353,13 +353,13 @@ void retro_run(void)
 	if (input_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN))  box_y += 2;
 
 	/* STUBCORE_INPUT: a line each time what the game is handed changes - L, R,
-	 * Left, Right and Up as letters - so a check can see a button the
+	 * Left, Right, Up and START as letters - so a check can see a button the
 	 * frontend means to hide never reaches the game (test/statekeys.py) */
 	if (getenv("STUBCORE_INPUT")) {
 		static const struct { unsigned id; char c; } k[] = {
 			{ RETRO_DEVICE_ID_JOYPAD_L, 'L' }, { RETRO_DEVICE_ID_JOYPAD_R, 'R' },
 			{ RETRO_DEVICE_ID_JOYPAD_LEFT, '<' }, { RETRO_DEVICE_ID_JOYPAD_RIGHT, '>' },
-			{ RETRO_DEVICE_ID_JOYPAD_UP, '^' },
+			{ RETRO_DEVICE_ID_JOYPAD_UP, '^' }, { RETRO_DEVICE_ID_JOYPAD_START, 's' },
 		};
 		static char was[8] = "-";
 		char now[8];

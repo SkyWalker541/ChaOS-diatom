@@ -2293,6 +2293,7 @@ static const struct { int code; uint32_t key; } level_buttons[] = {
 static uint32_t g_level_as[2];
 #define LEVEL_BUTTONS (sizeof level_buttons / sizeof level_buttons[0])
 static uint32_t g_level_down;      /* held, by the events */
+static uint64_t g_level_asked;     /* when the kernel was last asked about it, 0 not */
 static uint32_t g_level_pressed;   /* went down since the host last asked */
 
 /* Whether `code` is a level button, recorded here if so. */
@@ -2325,18 +2326,23 @@ static bool level_button(int code, bool down)
 /* The pad's keys as they are right now, for a start or after the kernel
  * dropped events (SYN_DROPPED): the held-at-entry rule needs to know about a
  * key that was already down. */
-static void pad_resync(void)
+static void pad_take(const unsigned long *keys)
 {
-	unsigned long keys[NLONGS(KEY_MAX)];
 	size_t i;
 
-	if (g_pad_fd < 0) return;
-	memset(keys, 0, sizeof keys);
-	if (ioctl(g_pad_fd, EVIOCGKEY(sizeof keys), keys) < 0) return;
 	g_buttons = 0;
 	for (i = 0; i < sizeof keymap / sizeof keymap[0]; i++)
 		if (BIT_IS_SET(keys, keymap[i].code))
 			g_buttons |= DIATOM_BIT(keymap[i].btn);
+}
+
+static void pad_resync(void)
+{
+	unsigned long keys[NLONGS(KEY_MAX)];
+
+	if (g_pad_fd < 0) return;
+	memset(keys, 0, sizeof keys);
+	if (ioctl(g_pad_fd, EVIOCGKEY(sizeof keys), keys) >= 0) pad_take(keys);
 }
 
 /* Normally found already, by jack_open's scan, which runs first. */
@@ -2363,6 +2369,7 @@ void diatom_port_input_poll(void)
 	SDL_Event sev;
 	ssize_t n;
 	size_t i, k;
+	bool lost = false;
 
 	/* The jack, checked once a frame here for the same reason the launcher
 	 * checks it in plat_input_poll: whoever is pumping input owns the level,
@@ -2375,7 +2382,7 @@ void diatom_port_input_poll(void)
 	while (g_pad_fd >= 0 && (n = read(g_pad_fd, ev, sizeof ev)) > 0) {
 		for (i = 0; i < (size_t)n / sizeof ev[0]; i++) {
 			if (ev[i].type == EV_SYN && ev[i].code == SYN_DROPPED) {
-				pad_resync();
+				lost = true;
 				continue;
 			}
 			if (ev[i].type == EV_ABS) {
@@ -2399,6 +2406,10 @@ void diatom_port_input_poll(void)
 			}
 		}
 	}
+	/* ChaOS: once the queue is empty, not in the middle of it: what was still
+	 * to be read is older than the kernel's answer, and a press among it, put
+	 * over that answer, stayed down with its letting go thrown away */
+	if (lost) pad_resync();
 }
 
 uint32_t diatom_port_input_state(void) { return g_buttons; }
@@ -2494,10 +2505,18 @@ uint32_t diatom_port_level_keys(void)
 	uint32_t out;
 	size_t k;
 
-	if (g_level_down) {
+	/* ChaOS: four times a second, not every frame, and the buttons taken from
+	 * the same answer: asking throws away the key events still queued, so a
+	 * button pressed or let go of while a volume key was held was missed */
+	if (!g_level_down) g_level_asked = 0;
+	else if (!g_level_asked) g_level_asked = diatom_port_now_us();
+	else if (diatom_port_now_us() - g_level_asked >= 250000) {
+		g_level_asked = diatom_port_now_us();
 		memset(keys, 0, sizeof keys);
 		if (g_pad_fd < 0 || ioctl(g_pad_fd, EVIOCGKEY(sizeof keys), keys) < 0)
 			memset(keys, 0, sizeof keys);
+		else
+			pad_take(keys);
 		for (k = 0; k < LEVEL_BUTTONS; k++) {
 			uint32_t key = g_level_as[k] ? g_level_as[k] : level_buttons[k].key;
 

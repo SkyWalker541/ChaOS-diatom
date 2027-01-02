@@ -124,6 +124,16 @@ try:
     ck(not any(c in seen for c in "LR<>"),
        "none of L1, R1, Left or Right reached the game while MENU was down")
 
+    # START beside SELECT: a slip on MENU+SELECT paused the game itself, which
+    # looked frozen (the maintainer, 2027-01-01). Hidden with MENU down.
+    n6 = len(game_saw())
+    hold("MENU"); hold("MENU", "START"); hold("START"); out = hold()
+    ck("s" not in "".join(game_saw()[n6:]).lower(), "START never reaches the game while MENU is down, nor after until let go")
+    send("RESUME"); drain(0.5)
+    n6 = len(game_saw())
+    hold("START"); hold()
+    ck("s" in "".join(game_saw()[n6:]).lower(), "and is the game's on its next press")
+
     # MENU+F1, the launcher's player over the game: said once, and no rewind
     n4 = len(got)
     out = hold("MENU") + hold("MENU", "F1", t=1.5) + hold("F1", t=1.0) + hold()
