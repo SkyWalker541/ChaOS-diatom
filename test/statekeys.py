@@ -23,7 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN, STUB = f"{ROOT}/build/desktop/diatom", f"{ROOT}/build/desktop/stubcore.so"
 if not (os.path.exists(BIN) and os.path.exists(STUB)):
     print("statekeys: no desktop build, skipped"); sys.exit(0)
-SOCK = "/tmp/diatom-statekeys.sock"
+SOCK = f"/tmp/diatom-statekeys-{os.getpid()}.sock"
 
 
 def bits():
@@ -92,7 +92,10 @@ try:
     def hold(*names, t=0.25):
         v = 0
         for n in names: v |= B[n]
-        open(btn, "w").write(f"{v}\n")
+        # whole or not at all: read between being emptied and written, it
+        # was every button let go of, and a check failed now and then
+        with open(btn + ".new", "w") as f: f.write(f"{v}\n")
+        os.replace(btn + ".new", btn)
         return drain(t)
 
     def game_saw():

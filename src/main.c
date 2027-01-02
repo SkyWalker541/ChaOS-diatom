@@ -2341,9 +2341,9 @@ static int run_session_inner(const diatom_session *sn)
 		 * they are too. (ChaOS: rewind and fast forward are F1 and F2; L1,
 		 * R1, Left and Right are the state chords', the same way. Up and
 		 * Down stay the game's. START is no chord, and is hidden too: beside
-		 * SELECT, a thumb on it for MENU+SELECT paused the game itself, which
-		 * looked frozen and, with the menu's Continue, stayed so: the
-		 * maintainer, 2027-01-01.) */
+		 * SELECT, a thumb on it for MENU+SELECT would pause the game itself,
+		 * which looks frozen and, with the menu's Continue, stays so. Likely
+		 * what the maintainer met, 2027-01-01.) */
 		if (buttons & DIATOM_BIT(DIATOM_BTN_MENU))
 			chord_hold = DIATOM_BIT(DIATOM_BTN_X) | DIATOM_BIT(DIATOM_BTN_SELECT) |
 			             DIATOM_BIT(DIATOM_BTN_START) | STATE_CHORDS;

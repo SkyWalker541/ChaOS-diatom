@@ -2409,7 +2409,15 @@ void diatom_port_input_poll(void)
 	/* ChaOS: once the queue is empty, not in the middle of it: what was still
 	 * to be read is older than the kernel's answer, and a press among it, put
 	 * over that answer, stayed down with its letting go thrown away */
-	if (lost) pad_resync();
+	if (lost) {
+		pad_resync();
+		/* and the sticks: one let go of in what was lost stayed pushed */
+		for (k = 0; g_sticks && k < 4; k++) {
+			struct input_absinfo ai;
+
+			if (ioctl(g_pad_fd, EVIOCGABS(stick_abs[k]), &ai) == 0) g_raw[k] = ai.value;
+		}
+	}
 }
 
 uint32_t diatom_port_input_state(void) { return g_buttons; }
